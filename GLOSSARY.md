@@ -38,10 +38,31 @@ _Avoid_: day (unqualified), calendar day
 _Avoid_: score, surplus, deficit, streak freeze
 
 **Credit Cap**:
-The most a **Balance** can be ahead, about one to two **Daily Targets**; **Read Pages** beyond it still count in stats but earn no credit.
+The most a **Balance** can be ahead: 40 **Standard Pages** (two **Daily Targets**) by default; **Read Pages** beyond it still count in stats but earn no credit.
 
 **Covered**:
 A **Reading Day** that falls short of its **Daily Target** but still ends with a **Balance** of zero or more; it counts as on track but looks different from done.
 
 **Streak**:
 The number of consecutive **Reading Days** that were either done (**Daily Target** read that day) or **Covered**.
+
+## The lock screen
+
+**Challenge Screen**:
+The lock screen showing today's progress, **Balance**, **Streak** and the **Mascot**.
+_Avoid_: sleep screen, home screen, dashboard
+
+**Suggested Stop**:
+Where the **Challenge Screen** tells you to read up to tonight: the end of the current chapter if it's within 1.5× the remaining **Daily Target**, otherwise just the remaining pages. It only shapes the suggestion; credit is always the **Read Pages**.
+
+**Mascot**:
+The cat on the **Challenge Screen** whose **Mood** reflects how the challenge is going.
+
+**Mood**:
+One of the **Mascot**'s five states: thriving, happy, waiting, tired, sad.
+
+**Escalation**:
+The **Challenge Screen** getting more urgent over a **Reading Day** that is neither done nor **Covered**: calm, then tired in the evening, then urgent late at night, then sad once the day is missed.
+
+**Live Lock Screen**:
+The **Challenge Screen** redrawing itself at **Escalation** moments and at rollover without a button press.
