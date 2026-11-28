@@ -29,6 +29,8 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "images/Logo120.h"
+#include "challenge/ChallengeScreen.h"
+#include "challenge/ChallengeService.h"
 #include "images/MoonIcon.h"
 
 namespace {
@@ -741,6 +743,8 @@ void SleepActivity::onEnter() {
       return renderBlankSleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM):
       return renderCustomSleepScreen();
+    case (CrossPointSettings::SLEEP_SCREEN_MODE::CHALLENGE):
+      return renderChallengeSleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::COVER):
       return renderCoverSleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM):
@@ -1115,4 +1119,41 @@ void SleepActivity::renderLastScreenSleepScreen() const {
 void SleepActivity::renderBlankSleepScreen() const {
   renderer.clearScreen();
   renderer.displayBuffer(kSleepClean);
+}
+
+// Reading Challenge lock screen: loud full screen while today is open, the
+// book cover with a progress strip once today is done or covered.
+void SleepActivity::renderChallengeSleepScreen() const {
+  if (!challenge::enabled()) return renderDefaultSleepScreen();
+  challenge::flush();
+  const challenge::ScreenModel model = challenge::currentModel();
+  if (challenge::isCalm(model) && renderChallengeCover()) {
+    const int stripH = 110;
+    challenge::drawStrip(renderer, model, renderer.getScreenHeight() - stripH, stripH);
+    renderer.displayBuffer(kSleepClean);
+    return;
+  }
+  const bool invert = challenge::drawFull(renderer, model);
+  if (invert) renderer.invertScreen();
+  renderer.displayBuffer(kSleepClean);
+}
+
+// Draws the open book's cover in black and white (no display). False when
+// there is no cover to show.
+bool SleepActivity::renderChallengeCover() const {
+  if (APP_STATE.openEpubPath.empty() || !FsHelpers::hasReflowableBookExtension(APP_STATE.openEpubPath)) {
+    return false;
+  }
+  const bool cropped = SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP;
+  const bool originalThresholds = useOriginalCoverThresholds(renderer);
+  Epub lastEpub(APP_STATE.openEpubPath, "/.crosspoint");
+  if (!lastEpub.load(true, true) || !lastEpub.generateCoverBmp(cropped, originalThresholds)) return false;
+  HalFile file;
+  if (!Storage.openFileForRead("SLP", lastEpub.getCoverBmpPath(cropped, originalThresholds), file)) return false;
+  Bitmap bitmap(file);
+  if (bitmap.parseHeaders() != BmpReaderError::Ok) return false;
+  const auto placement = calculateBitmapPlacement(bitmap.getWidth(), bitmap.getHeight(), renderer);
+  renderer.clearScreen();
+  return renderer.drawBitmap(bitmap, placement.x, placement.y, renderer.getScreenWidth(), renderer.getScreenHeight(),
+                             placement.cropX, placement.cropY);
 }

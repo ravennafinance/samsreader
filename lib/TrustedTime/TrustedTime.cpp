@@ -36,9 +36,11 @@ constexpr const char* PREFS_KEY = "floor";
 // cannot reopen an expired loan. Updated from the SNTP callback's lwIP task as
 // well as the main task; 64-bit atomics are not lock-free on the C3.
 int64_t ramFloor = 0;
-// Survives deep sleep, zeroed on power-on: the clock is real-time until the
-// chip loses power.
-RTC_DATA_ATTR bool clockLive = false;
+// "The clock is real time": kept in RTC memory across deep sleep and software
+// restarts (as is the system clock), random after power-on, hence the magic.
+constexpr uint32_t LIVE_MAGIC = 0x5A17C10C;
+RTC_NOINIT_ATTR uint32_t clockLiveMagic;
+void markLive() { clockLiveMagic = LIVE_MAGIC; }
 portMUX_TYPE ramFloorLock = portMUX_INITIALIZER_UNLOCKED;
 
 // Raises the in-RAM floor to `value` if higher; returns the resulting floor.
@@ -67,7 +69,7 @@ void writeFloor(const int64_t value) {
 
 // SNTP sync callback (lwIP task context; Preferences/NVS is mutex-guarded).
 void onTimeSynced(struct timeval*) {
-  clockLive = true;
+  markLive();
   note();
 }
 
@@ -121,7 +123,7 @@ void adopt(const int64_t epoch) {
   raiseFloor(candidate);
   timeval tv = {static_cast<time_t>(candidate), 0};
   settimeofday(&tv, nullptr);
-  clockLive = true;
+  markLive();
   if (candidate - readFloor() >= MIN_ADVANCE_SECS) writeFloor(candidate);
 }
 
@@ -139,7 +141,7 @@ bool syncNow(const uint32_t timeoutMs) {
   }
   const bool synced = sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED;
   if (synced) {
-    clockLive = true;
+    markLive();
     note();
   }
   return synced;
@@ -152,6 +154,6 @@ int64_t trustedNow() {
   return floor >= MIN_VALID_EPOCH ? floor : 0;
 }
 
-bool isLive() { return clockLive; }
+bool isLive() { return clockLiveMagic == LIVE_MAGIC; }
 
 }  // namespace trustedtime

@@ -52,6 +52,30 @@ void ReaderActivity::disableFastInitialRefresh() { pagesUntilFullRefresh = 0; }
 void ReaderActivity::notePageTurn(const bool forward, const bool succeeded) {
   RenderLock lock(*this);
   readerSession.noteTurn(forward, succeeded);
+  challengePendingForward = forward && succeeded;
+}
+
+void ReaderActivity::noteChallengePageShown() {
+  const uint32_t now = millis();
+  // A page counts when left by a forward turn after a real dwell; skips,
+  // jumps and back-turns never reach here with challengePendingForward set.
+  if (challengePendingForward && challengeShownPage.valid) {
+    const uint32_t dwellSeconds = (now - challengeShownAtMs) / 1000;
+    if (dwellSeconds >= 2) challenge::creditPage(bookPath, challengeShownPage, dwellSeconds);
+  }
+  challengePendingForward = false;
+  challengeShownPage = challengePageInfo();
+  challengeShownAtMs = now;
+}
+
+void ReaderActivity::saveChallengeContext() {
+  if (!challenge::enabled()) return;
+  if (challengeShownPage.valid) {
+    // The page on screen is still unread, so it belongs to tonight's stint.
+    challenge::setReadingContext(getBookTitle().c_str(),
+                                 challengeShownPage.chapterRemainingWords + challengeShownPage.words);
+  }
+  challenge::flush();
 }
 
 void ReaderActivity::onEnter() {
@@ -107,6 +131,7 @@ void ReaderActivity::onExit() {
   // Flush BEFORE the ReaderExit event: the session's final progress must be
   // durable before a subscriber can act on the exit notification.
   flushReaderSession();
+  saveChallengeContext();
 
   if (pluginevents::anySubscriber(pluginevents::Event::ReaderExit)) {
     const ScreenshotInfo info = getScreenshotInfo();
@@ -126,7 +151,10 @@ void ReaderActivity::onExit() {
   endOfBookOptionsReady.store(false, std::memory_order_release);
 }
 
-void ReaderActivity::prepareForSleep() { flushReaderSession(); }
+void ReaderActivity::prepareForSleep() {
+  flushReaderSession();
+  saveChallengeContext();
+}
 
 void ReaderActivity::flushReaderSession() {
   if (!readerSession.isEmitWorthy() || !pluginevents::anySubscriber(pluginevents::Event::ReaderSession)) {
@@ -261,11 +289,14 @@ void ReaderActivity::render(RenderLock&&) {
     onEndOfBookRendered();
     markPageRendered();
     readerSession.onRenderComplete(millis(), trustedtime::trustedNow(), getProgressBasisPoints());
+    noteChallengePageShown();  // credits the last page before the end screen
+    challenge::markBookFinished(bookPath);
     return;
   }
 
   renderBook();
   readerSession.onRenderComplete(millis(), trustedtime::trustedNow(), getProgressBasisPoints());
+  noteChallengePageShown();
 }
 
 bool ReaderActivity::handleForcedRefresh() {

@@ -31,6 +31,7 @@ class EpubReaderActivity final : public ReaderActivity {
   int cachedChapterTotalPageCount = 0;
   std::optional<uint32_t> cachedVisibleTextOffset;
   std::optional<uint32_t> currentPageVisibleOffset;
+  uint16_t challengePageWords = 0;  // words on the shown page (Reading Challenge)
   std::optional<uint32_t> pendingOffsetJump;
   unsigned long lastPageTurnTime = 0UL;
   unsigned long pageTurnDuration = 0UL;
@@ -239,6 +240,7 @@ class EpubReaderActivity final : public ReaderActivity {
   // clean re-open of the book.
   void beginLoanTimeSync();
   std::string getBookTitle() const override { return epub ? epub->getTitle() : ""; }
+  challenge::PageInfo challengePageInfo() const override;
   std::string getBookAuthor() const override { return epub ? epub->getAuthor() : ""; }
   std::string getBookThumbBmpPath() const override { return epub ? epub->getThumbBmpPath() : ""; }
   int getProgressBasisPoints() const override;

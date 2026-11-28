@@ -1,3 +1,5 @@
+#include "ChallengeStatsActivity.h"
+#include "challenge/ChallengeService.h"
 #include "SettingsActivity.h"
 
 #include <BlePageTurner.h>
@@ -124,8 +126,12 @@ void SettingsActivity::rebuildSettings() {
   }
 
   // Clock configuration only exists where the RTC probe found hardware.
-  if (halClock.isAvailable()) {
+  // samsreader: the Reading Challenge needs the clock on RTC-less boards too.
+  if (halClock.isAvailable() || challenge::enabled()) {
     addAction(SettingsSection::General, StrId::STR_CLOCK, SettingAction::ClockSettings);
+  }
+  if (challenge::enabled()) {
+    addAction(SettingsSection::General, StrId::STR_CHALLENGE_STATS, SettingAction::ChallengeStats);
   }
   addAction(SettingsSection::Reader, StrId::STR_CUSTOMISE_STATUS_BAR, SettingAction::CustomiseStatusBar);
   addAction(SettingsSection::Reader, StrId::STR_CLEAR_READING_CACHE, SettingAction::ClearCache);
@@ -397,6 +403,13 @@ void SettingsActivity::toggleSelectedSetting() {
           startActivityForResult(std::move(activity), nullptr);
         } else {
           LOG_ERR("SETTINGS", "OOM: KeyboardLayoutsActivity");
+        }
+        break;
+      case SettingAction::ChallengeStats:
+        if (auto activity = makeUniqueNoThrow<ChallengeStatsActivity>(renderer, mappedInput)) {
+          startActivityForResult(std::move(activity), nullptr);
+        } else {
+          LOG_ERR("SETTINGS", "OOM: ChallengeStatsActivity");
         }
         break;
       case SettingAction::About:

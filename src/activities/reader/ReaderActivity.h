@@ -8,6 +8,7 @@
 #include "EndOfBookOptions.h"
 #include "ReaderSession.h"
 #include "activities/Activity.h"
+#include "challenge/ChallengeService.h"
 
 class ReaderActivity : public Activity {
   friend class ActivityManager;  // turns pages for a Bluetooth remote (ActivityManager::remoteTurn)
@@ -70,6 +71,14 @@ class ReaderActivity : public Activity {
   void disableFastInitialRefresh();
   void notePageTurn(bool forward, bool succeeded);
   void flushReaderSession();
+
+  // Reading Challenge: the Screen Page now shown, as a creditable unit.
+  virtual challenge::PageInfo challengePageInfo() const { return {}; }
+  void noteChallengePageShown();
+  void saveChallengeContext();
+  challenge::PageInfo challengeShownPage;
+  uint32_t challengeShownAtMs = 0;
+  bool challengePendingForward = false;
 
  public:
   ~ReaderActivity() override = default;

@@ -50,8 +50,8 @@ bool syncNow(uint32_t timeoutMs);
 // an expiry. Callers enforcing a date fail closed on 0.
 int64_t trustedNow();
 // True when the system clock tracks real time this power cycle: set by an SNTP
-// sync or an RTC adopt, kept across deep sleep (RTC memory), cleared by a
-// power-off. False means trustedNow() may lag (the X4 after a battery cut).
+// sync or an RTC adopt, kept across deep sleep and software restarts (RTC
+// memory), lost on power-off. False means trustedNow() may lag (the X4 after a battery cut).
 bool isLive();
 
 }  // namespace trustedtime

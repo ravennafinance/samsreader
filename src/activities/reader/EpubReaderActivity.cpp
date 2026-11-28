@@ -1914,6 +1914,16 @@ void EpubReaderActivity::renderBook() {
     pageLoadRetryCount = 0;
 
     currentPageVisibleOffset = p->visibleTextOffset;
+    {
+      uint32_t words = 0;
+      for (const auto& element : p->elements) {
+        if (element->getTag() == TAG_PageLine) {
+          const TextBlock* block = static_cast<const PageLine&>(*element).getBlock();
+          if (block) words += block->wordCount();
+        }
+      }
+      challengePageWords = static_cast<uint16_t>(std::min<uint32_t>(words, UINT16_MAX));
+    }
     currentPageFootnotes = std::move(p->footnotes);
     currentPageLinks = std::move(p->links);
     currentPageLinkMarginLeft = orientedMarginLeft;
@@ -3455,4 +3465,17 @@ CrossPointPosition EpubReaderActivity::getCurrentPosition() const {
     localPos.hasParagraphIndex = true;
   }
   return localPos;
+}
+
+challenge::PageInfo EpubReaderActivity::challengePageInfo() const {
+  challenge::PageInfo info;
+  if (!section || !currentPageVisibleOffset.has_value()) return info;
+  info.spineIndex = static_cast<uint16_t>(currentSpineIndex);
+  info.textOffset = *currentPageVisibleOffset;
+  info.words = challengePageWords;
+  // Later pages of the chapter, estimated from this page's density.
+  const int pagesAfter = section->pageCount - section->currentPage - 1;
+  info.chapterRemainingWords = pagesAfter > 0 ? static_cast<uint32_t>(pagesAfter) * challengePageWords : 0;
+  info.valid = true;
+  return info;
 }

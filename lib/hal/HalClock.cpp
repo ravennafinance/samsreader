@@ -7,6 +7,13 @@
 
 HalClock halClock;  // Singleton instance
 
+// From lib/TrustedTime (declared here: the HAL library can't see its headers
+// through PlatformIO's dependency finder).
+namespace trustedtime {
+bool isLive();
+bool syncNow(uint32_t timeoutMs);
+}  // namespace trustedtime
+
 void HalClock::begin() {
   _available = _sdkRtc.begin();
   LOG_INF("CLK", _available ? "SDK RTC found" : "RTC not found");
@@ -35,7 +42,13 @@ void HalClock::setTimezone(const char* posixTz) {
 }
 
 bool HalClock::localTime(struct tm& out) const {
-  if (!_available) return false;
+  if (!_available) {
+    // No RTC (X4): the system clock is real time once synced this power cycle.
+    if (!trustedtime::isLive()) return false;
+    const time_t now = time(nullptr);
+    localtime_r(&now, &out);
+    return true;
+  }
 
   const unsigned long now = millis();
   if (_lastPollMs == 0 || (now - _lastPollMs) >= CLOCK_POLL_MS) {
@@ -77,11 +90,19 @@ bool HalClock::formatTime(char* buf, size_t bufSize, bool use12Hour) const {
 }
 
 bool HalClock::syncFromNTP() {
-  if (!_available) return false;
-
   if (WiFi.status() != WL_CONNECTED) {
     LOG_ERR("CLK", "WiFi not connected, cannot sync NTP");
     return false;
+  }
+  if (!_available) {
+    // No RTC: setting the system clock is all there is (kept across deep sleep).
+    const char* tzBefore = getenv("TZ");
+    char savedTz[64] = {0};
+    if (tzBefore) snprintf(savedTz, sizeof(savedTz), "%s", tzBefore);
+    const bool ok = trustedtime::syncNow(5000);
+    setTimezone(savedTz);
+    LOG_INF("CLK", ok ? "System clock synced (no RTC)" : "NTP sync timed out (no RTC)");
+    return ok;
   }
 
   LOG_INF("CLK", "Starting NTP sync...");
