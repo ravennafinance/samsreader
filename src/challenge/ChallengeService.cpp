@@ -5,6 +5,7 @@
 #include <Logging.h>
 #include <TrustedTime.h>
 
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <functional>
@@ -211,6 +212,22 @@ bool summaryNow(Summary& out, LocalTime& now, bool& live) {
   if (!localNow(now, live)) return false;
   ensureYear(readingDayOf(now, SETTINGS.challengeRolloverHour));
   out = summarize(yearState, config(), now);
+  return true;
+}
+
+bool readingStripText(char* buf, const size_t size) {
+  if (!enabled()) return false;
+  Summary s;
+  LocalTime now{};
+  bool live = false;
+  if (!summaryNow(s, now, live)) return false;
+  const Config c = config();
+  if (s.todayStatus == DayStatus::Done) {
+    snprintf(buf, size, "Today done!");
+  } else {
+    snprintf(buf, size, "Today %lu/%u", static_cast<unsigned long>(s.todayWords / c.wordsPerPage),
+             c.dailyTargetPages);
+  }
   return true;
 }
 

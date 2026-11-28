@@ -14,6 +14,7 @@
 #include <string>
 
 #include "I18n.h"
+#include "challenge/ChallengeService.h"
 #include "RecentBooksStore.h"
 #include "clippings/SelectionGeometry.h"
 #include "components/HeaderBackTapTarget.h"
@@ -844,6 +845,14 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const float bookProgress, c
       snprintf(progressStr, sizeof(progressStr), "%.0f%%", bookProgress);
     } else {
       snprintf(progressStr, sizeof(progressStr), "%d/%d", currentPage, pageCount);
+    }
+
+    // samsreader Reading Strip: today's challenge progress before the page counter.
+    char challengeStr[24];
+    if (challenge::readingStripText(challengeStr, sizeof(challengeStr))) {
+      char combined[sizeof(progressStr)];
+      snprintf(combined, sizeof(combined), "%s   %s", challengeStr, progressStr);
+      snprintf(progressStr, sizeof(progressStr), "%s", combined);
     }
 
     int progressTextWidth = renderer.getTextWidth(SMALL_FONT_ID, progressStr);

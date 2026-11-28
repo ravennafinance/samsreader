@@ -7,6 +7,7 @@
 
 #include <ChallengeCore.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -51,6 +52,10 @@ const ReadingContext& readingContext();
 
 // Summary for "now"; `live` mirrors localNow. Returns false without a clock.
 bool summaryNow(Summary& out, LocalTime& now, bool& live);
+
+// Reading Strip text, e.g. "Today 12/20" or "Today done". False when the
+// challenge is off or there is no clock.
+bool readingStripText(char* buf, size_t size);
 
 // Year Review: true once after a Challenge Year ended; fills the old year.
 bool takePendingYearReview(YearState& finishedYear);

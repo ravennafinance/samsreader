@@ -1,3 +1,4 @@
+#include "challenge/ChallengeService.h"
 #include "CrossPointWebServer.h"
 
 #include <ArduinoJson.h>
@@ -260,6 +261,8 @@ void CrossPointWebServer::begin() {
 
   // Settings endpoints
   server->on("/settings", HTTP_GET, [this] { handleSettingsPage(); });
+  server->on("/challenge", HTTP_GET, [this] { handleChallengePage(); });
+  server->on("/challenge.csv", HTTP_GET, [this] { handleChallengeCsv(); });
   server->on("/api/settings", HTTP_GET, [this] { handleGetSettings(); });
   server->on("/api/settings", HTTP_POST, [this] { handlePostSettings(); });
 
@@ -3293,4 +3296,58 @@ void CrossPointWebServer::handleFontDelete() {
     server->send(500, "application/json", "{\"error\":\"Delete failed\"}");
     LOG_ERR("WEB", "Failed to delete font family: %s", familyName);
   }
+}
+
+// samsreader: Reading Challenge export, one row per Reading Day of the year.
+void CrossPointWebServer::handleChallengeCsv() const {
+  const challenge::YearState& ys = challenge::state();
+  const challenge::Config c = challenge::config();
+  server->sendHeader("Content-Disposition", "attachment; filename=\"reading-challenge.csv\"");
+  server->setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server->send(200, "text/csv", "");
+  char line[96];
+  snprintf(line, sizeof(line), "date,words,pages,target_pages\n");
+  server->sendContent(line);
+  if (!ys.active()) return;
+  const int days = challenge::daysInYear(ys.year);
+  static constexpr int CUM[] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+  const bool leap = challenge::isLeapYear(ys.year);
+  for (int d = ys.startDayOfYear; d < days; ++d) {
+    int month = 11;
+    while (month > 0 && d < CUM[month] + (leap && month >= 2 ? 1 : 0)) --month;
+    const int day = d - CUM[month] - (leap && month >= 2 ? 1 : 0) + 1;
+    snprintf(line, sizeof(line), "%04d-%02d-%02d,%lu,%.1f,%u\n", ys.year, month + 1, day,
+             static_cast<unsigned long>(ys.wordsByDay[d]), static_cast<double>(ys.wordsByDay[d]) / c.wordsPerPage,
+             c.dailyTargetPages);
+    server->sendContent(line);
+  }
+  snprintf(line, sizeof(line), "# books_finished=%u reading_seconds=%lu\n", ys.booksFinished,
+           static_cast<unsigned long>(ys.readingSeconds));
+  server->sendContent(line);
+}
+
+void CrossPointWebServer::handleChallengePage() const {
+  static const char PAGE[] = R"HTML(<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Reading Challenge</title>
+<style>body{font-family:system-ui,sans-serif;margin:16px;max-width:900px}h1{font-size:1.4em}
+#grid{display:grid;grid-template-rows:repeat(7,14px);grid-auto-flow:column;grid-auto-columns:14px;gap:3px;overflow-x:auto;padding-bottom:8px}
+.c{width:14px;height:14px;border-radius:3px;background:#eee}.l1{background:#c6e48b}.l2{background:#7bc96f}.l3{background:#239a3b}.l4{background:#196127}
+.stats{display:flex;flex-wrap:wrap;gap:24px;margin:16px 0}.stats div b{display:block;font-size:1.5em}</style></head>
+<body><h1>Reading Challenge</h1><div class="stats" id="stats"></div><div id="grid"></div>
+<p><a href="/challenge.csv">Download CSV</a></p>
+<script>
+fetch('/challenge.csv').then(r=>r.text()).then(t=>{
+const rows=t.trim().split('\n').filter(l=>l&&!l.startsWith('#')).slice(1).map(l=>l.split(','));
+const meta=(t.match(/# books_finished=(\d+) reading_seconds=(\d+)/)||[0,0,0]);
+const today=new Date();today.setHours(today.getHours()-4);const iso=today.toISOString().slice(0,10);
+let total=0,due=0,done=0;const g=document.getElementById('grid');
+if(rows.length){const first=new Date(rows[0][0]);for(let i=0;i<first.getDay();i++){g.appendChild(document.createElement('div'))}}
+rows.forEach(([d,w,p,tg])=>{p=+p;tg=+tg;const past=d<=iso;if(past){total+=p;due+=tg;if(p>=tg)done++}
+const e=document.createElement('div');const r=p/tg;e.className='c '+(!past?'':r>=1.5?'l4':r>=1?'l3':r>=.5?'l2':p>0?'l1':'');
+e.title=d+': '+p.toFixed(1)+' pages';g.appendChild(e)});
+const s=document.getElementById('stats');const add=(k,v)=>{s.innerHTML+='<div><b>'+v+'</b>'+k+'</div>'};
+add('pages read',Math.round(total));add('pages due',due);add('balance',(total-due>=0?'+':'')+Math.round(total-due));
+add('days on target',done);add('books finished',meta[1]);add('hours read',(meta[2]/3600).toFixed(1))});
+</script></body></html>)HTML";
+  server->send(200, "text/html", PAGE);
 }
