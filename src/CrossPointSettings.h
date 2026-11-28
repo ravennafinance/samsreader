@@ -27,6 +27,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     QUICK_RESUME = 6,
     TRANSPARENT_CUSTOM = 7,
     COVER_TRANSPARENT = 8,
+    CHALLENGE = 9,  // samsreader: Reading Challenge lock screen
     SLEEP_SCREEN_MODE_COUNT
   };
   enum SLEEP_SCREEN_COVER_MODE { FIT = 0, CROP = 1, SLEEP_SCREEN_COVER_MODE_COUNT };
@@ -251,7 +252,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   };
 
   // Sleep screen settings
-  uint8_t sleepScreen = DARK;
+  uint8_t sleepScreen = CHALLENGE;
   // Night mode: inverted output polarity, applied to every activity per
   // render by ActivityManager. The sleep screen opts out itself.
   uint8_t screenInverted = 0;
@@ -327,6 +328,15 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t paragraphAlignment = JUSTIFIED;
   // Auto-sleep timeout setting (default 10 minutes). Legacy sleepTimeout enum values are migration-only.
   uint8_t sleepTimeoutMinutes = 10;
+  // samsreader: Reading Challenge (see GLOSSARY.md)
+  uint8_t challengeEnabled = 1;
+  uint8_t challengeDailyPages = 20;
+  uint8_t challengeWordsPerPage = 1;  // index into {200, 250, 300, 350}
+  uint8_t challengeCreditCapDays = 2;
+  uint8_t challengeRolloverHour = 4;
+  uint8_t challengeTiredHour = 17;
+  uint8_t challengeUrgentHour = 21;
+  uint8_t challengeLiveLockScreen = 1;
   // E-ink refresh frequency (default 15 pages)
   uint8_t refreshFrequency = REFRESH_15;
   uint8_t hyphenationEnabled = 0;
