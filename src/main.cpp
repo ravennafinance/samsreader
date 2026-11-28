@@ -43,8 +43,10 @@
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
 #include "activities/settings/SdFirmwareUpdateActivity.h"
+#include "challenge/ChallengeService.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "platform/LiveLockPower.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #include "util/ButtonNavigator.h"
 #include "util/PluginEvents.h"
@@ -464,6 +466,20 @@ static bool holdSleepWhileUsbPowered() {
 }
 #endif
 
+// Last step of every sleep: panel, sensors and SD down, then the HAL sleep.
+// timerMinutes > 0 arms the Live Lock Screen timer wake (the HAL then keeps
+// the X4 battery latch HIGH so the chip truly deep-sleeps); 0 is the stock
+// power-off with power-button wake only.
+static void finishDeepSleep(const bool wakeOnHeldButton, const uint32_t timerMinutes) {
+  challenge::flush();  // cheap when clean; the SD goes away next
+  halTiltSensor.deepSleep();
+  display.deepSleep();
+  Storage.prepareForDeepSleep();
+  LOG_DBG("MAIN", "Entering deep sleep (timer %u min)", static_cast<unsigned>(timerMinutes));
+
+  powerManager.startDeepSleep(gpio, wakeOnHeldButton, static_cast<uint64_t>(timerMinutes) * 60ULL * 1000000ULL);
+}
+
 // Enter deep sleep mode
 void enterDeepSleep(bool fromTimeout = false) {
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
@@ -514,12 +530,7 @@ void enterDeepSleep(bool fromTimeout = false) {
   const bool wakeOnHeldButton = false;
 #endif
 
-  halTiltSensor.deepSleep();
-  display.deepSleep();
-  Storage.prepareForDeepSleep();
-  LOG_DBG("MAIN", "Entering deep sleep");
-
-  powerManager.startDeepSleep(gpio, wakeOnHeldButton);
+  finishDeepSleep(wakeOnHeldButton, livelock::planSleepMinutes(/*afterTimerWake=*/false));
 }
 
 void setupDisplayAndFonts(bool seamless = false) {
@@ -561,6 +572,37 @@ void setupDisplayAndFonts(bool seamless = false) {
   sdFontSystem.begin(renderer);
 
   LOG_DBG("MAIN", "Fonts setup");
+}
+
+// Live Lock Screen timer wake (docs/adr/0002): sync the clock if due, redraw
+// the sleep screen through the normal SleepActivity path and go straight back
+// to sleep. Never shows the boot splash or Home, and never returns. A wake
+// that finds the feature off or the battery low still redraws once and then
+// takes the stock power-off (planSleepMinutes() returns 0).
+static void runLiveLockTimerWake() {
+  HalPowerManager::Lock powerLock;
+  deepSleepInProgress = true;
+  // Sampled before Wi-Fi loads the battery, so successive log lines compare.
+  const livelock::BatterySample battery = livelock::sampleBattery();
+
+  // ~10 s hard budget for join + SNTP; Wi-Fi is off again on return.
+  if (livelock::syncDue()) livelock::syncTime(10000);
+
+  setupDisplayAndFonts();
+  activityManager.goToSleep(false);
+
+  const uint32_t minutes = livelock::planSleepMinutes(/*afterTimerWake=*/true);
+  livelock::logBattery(battery, minutes);
+
+  // A power press during this wake must not be swallowed: if the button is
+  // down now, arm the wake without waiting for release so the held press
+  // wakes the device straight back up through the normal power-button path.
+  gpio.update();
+  delay(10);
+  gpio.update();
+  const bool powerHeld = gpio.isPressed(HalGPIO::BTN_POWER);
+
+  finishDeepSleep(powerHeld, minutes);
 }
 
 void setup() {
@@ -695,7 +737,9 @@ void setup() {
   // reboots replay the live state captured at restart, so they neither go dark
   // nor light up against the user's wake preference. A slide switch bound to
   // the light decides it from its position instead.
-  const bool restoreLightOn = isSilentReboot ? silentRebootLightOn
+  // A Live Lock Screen timer wake never lights the screen.
+  const bool restoreLightOn = wakeupReason == HalGPIO::WakeupReason::Timer ? false
+                              : isSilentReboot                            ? silentRebootLightOn
                               : slideSwitchOwnsLight()
                                   ? gpio.isToggleSwitchOn()
                                   : (SETTINGS.frontlightOn != 0 && SETTINGS.frontlightRestoreOnWake != 0);
@@ -709,16 +753,18 @@ void setup() {
       if (!wakeHoldVerified && SETTINGS.shortPwrBtn != CrossPointSettings::SHORT_PWRBTN::SLEEP &&
           !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected())) {
         LOG_DBG("MAIN", "Power-button wake not held through verification, sleeping");
+        // Keep a Live Lock Screen timer chain going (0 = stock power-off).
+        const uint32_t timerMinutes = livelock::planSleepMinutes(/*afterTimerWake=*/false);
         Storage.prepareForDeepSleep();
-        powerManager.startDeepSleep(gpio);
+        powerManager.startDeepSleep(gpio, false, static_cast<uint64_t>(timerMinutes) * 60ULL * 1000000ULL);
       }
       wakePowerReleasePending = true;
       break;
     case HalGPIO::WakeupReason::Timer:
-      // A timer wake is recorded but not acted on: it boots like any
-      // non-power-button wake until a consumer is added.
+      // Only the Live Lock Screen arms timer wakes: redraw and sleep again.
       LOG_DBG("MAIN", "Wakeup reason: Timer");
-      break;
+      runLiveLockTimerWake();
+      break;  // not reached: runLiveLockTimerWake() sleeps
     case HalGPIO::WakeupReason::AfterUSBPower:
       // Most devices return to sleep after a USB-powered cold boot.
       LOG_DBG("MAIN", "Wakeup reason: After USB Power");

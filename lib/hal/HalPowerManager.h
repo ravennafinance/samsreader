@@ -62,6 +62,10 @@ class HalPowerManager {
   // Get battery percentage (range 0-100)
   uint16_t getBatteryPercentage() const;
 
+  // Raw battery voltage in millivolts (0 when the board cannot read it). Used by
+  // the Live Lock Screen battery log to measure real sleep drain.
+  uint16_t getBatteryMillivolts() const;
+
   // RAII helper class to manage power saving locks
   // Usage: create an instance of Lock in a scope to disable power saving, for example when running a task that needs
   // full performance. When the Lock instance is destroyed (goes out of scope), power saving will be re-enabled.
