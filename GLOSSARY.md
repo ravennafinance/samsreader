@@ -34,8 +34,14 @@ A day of the challenge, running from the rollover time (04:00 by default) to the
 _Avoid_: day (unqualified), calendar day
 
 **Balance**:
-**Read Pages** minus pages due so far in the **Challenge Year**. Negative means behind (catching up is always allowed); positive means ahead, with credit capped.
-_Avoid_: score, surplus, deficit
+**Read Pages** minus pages due so far in the **Challenge Year**. Negative means behind (catching up is always allowed); positive means ahead, never more than the **Credit Cap**.
+_Avoid_: score, surplus, deficit, streak freeze
+
+**Credit Cap**:
+The most a **Balance** can be ahead, about one to two **Daily Targets**; **Read Pages** beyond it still count in stats but earn no credit.
 
 **Covered**:
-A **Reading Day** whose **Daily Target** is met by **Balance** credit instead of reading; it counts as on track but looks different from done.
+A **Reading Day** that falls short of its **Daily Target** but still ends with a **Balance** of zero or more; it counts as on track but looks different from done.
+
+**Streak**:
+The number of consecutive **Reading Days** that were either done (**Daily Target** read that day) or **Covered**.
