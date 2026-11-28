@@ -13,7 +13,7 @@ One screenful of text on the e-reader; its size in **Standard Pages** varies wit
 _Avoid_: e-ink page, page (unqualified)
 
 **Read Pages**:
-**Standard Pages** credited by moving forward past the furthest point previously reached in a book; re-reading and jumps earn nothing.
+**Standard Pages** credited by moving forward past the furthest point previously reached in a book; re-reading and jumps earn nothing. Only EPUB books earn **Read Pages**.
 _Avoid_: pages turned, progress
 
 ## The challenge
@@ -28,6 +28,9 @@ _Avoid_: quota, goal
 
 **Year Target**:
 The **Daily Target** times the number of days in the **Challenge Year** (7,300 for a full year).
+
+**Year Review**:
+A one-time summary of a finished **Challenge Year**, shown after it ends. The **Balance** then resets to zero.
 
 **Reading Day**:
 A day of the challenge, running from the rollover time (04:00 by default) to the next rollover, so late-night reading counts for the evening before.
@@ -66,3 +69,12 @@ The **Challenge Screen** getting more urgent over a **Reading Day** that is neit
 
 **Live Lock Screen**:
 The **Challenge Screen** redrawing itself at **Escalation** moments and at rollover without a button press.
+
+## Stats
+
+**Stats Screen**:
+The on-device overview of the challenge: recent days as bars, forecast, books finished, reading time and speed. A fuller version, including a year heatmap and CSV export, is on the web interface.
+_Avoid_: dashboard
+
+**Reading Strip**:
+The challenge progress shown while reading (today's **Read Pages** against the **Daily Target**), with a brief notice when the target is reached.
