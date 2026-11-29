@@ -11,18 +11,26 @@ decisions are recorded in [docs/adr/](adr/).
 | Feature | Where |
 | --- | --- |
 | Pages counted in **Standard Pages** (250 words each), only forward progress past the furthest point in a book, a page must stay on screen for 2 s | EPUB reader |
-| **Challenge Screen** lock screen: cat (5 moods), `8 / 20` pages today, progress bar, nudge text, streak, balance, year total | Sleep screen mode "Reading Challenge" (the default for new settings) |
-| Once today is done or covered: book cover with a challenge strip | same |
+| **Lock Screen**, loud while today is open: the cat inside a progress ring, `8 / 20` pages today, nudge text, the last 7 days, the current book with streak and balance | Sleep screen mode "Reading Challenge" |
+| **Lock Screen**, calm once today is done or covered: cat, today's pages, streak, balance, year total, book cover and the **Year Grid** (white = missed, grey = covered by credit, black = read, black with dot = read and credit refilled) | same |
 | After 21:00 with today still open: the screen is inverted (black) | same |
 | **Suggested Stop**: "Read to the end of the chapter (24 pages)" when the chapter ends within 1.5× the remaining pages | same |
 | **Live Lock Screen**: the device wakes itself at 04:00 (new day + time sync), 17:00 and 21:00 (only if today is still open) to redraw | X4 on battery, experimental |
 | **Reading Strip**: `Today 12/20` in front of the page counter in the status bar | Reader status bar |
-| **Stats Screen**: last 14 days as bars, year total, forecast, balance, streak (and best), books finished, reading time, speed | Settings → General → Reading stats |
+| **Reading Challenge hub** on Home (first menu item; also in Settings → General): Year · Reading stats · Challenge settings · Sync clock | Home |
+| **Year screen**: tabs Status (Year Grid), Pages (shades: 0 / 1–19 / 20–39 / 40+) and Books (Book Timeline); earlier years via Confirm or the side buttons | Hub → Year |
+| **Stats Screen**: last 14 days as bars, year total, forecast, balance, streak (and best), books finished, reading time, speed | Hub → Reading stats |
 | Web stats: year heatmap + CSV download | File Transfer → open `http://<device-ip>/challenge` |
-| Settings: on/off, pages per day, words per page, credit cap (days), day start hour, evening and late nudge hours, live lock screen | Settings → General → "Challenge: …" |
+| Settings: pages per day, words per page, credit cap (days), day start hour, evening and late nudge hours, live lock screen. Changes apply from today on; past days keep their outcome | Hub → Challenge settings (on/off stays in Settings → General) |
 
 Not yet built: the Year Review screen on 1 January (the data is saved for it), and a "done for today" popup while reading
 (the status bar shows `Today done!` instead).
+
+## Updating from an earlier prototype
+
+Your challenge data carries over. Before updating, copy `/.crosspoint/challenge/` off the SD card (File Transfer) as a backup: the new year file can't be read by older firmware, so going back to an older build would restart the year.
+
+The Book Timeline only knows about reading from this version on.
 
 ## Flashing
 
@@ -53,7 +61,7 @@ The X4 has no clock chip, so the challenge needs the time from the internet once
 1. **Settings → General → Clock**: set your timezone (Europe/Amsterdam), then **Sync**. This connects to Wi-Fi.
    Any later Wi-Fi use (file transfer, sync) also refreshes the clock.
 2. **Settings → Display → Sleep screen**: choose **Reading Challenge**. Existing settings keep your old sleep screen, so you have to switch it once.
-3. Check **Settings → General → Challenge: …**: 20 pages, 250 words/page, credit 2 days, day starts at 4, nudges at 17 and 21, live lock screen on.
+3. Check **Reading Challenge → Challenge settings**: 20 pages, 250 words/page, credit 2 days, day starts at 4, nudges at 17 and 21, live lock screen on.
 
 The challenge starts on the first day it has a clock. The year target is prorated, so starting on 29 November means 33 days × 20 = 660 pages.
 
@@ -67,7 +75,7 @@ Use a USB serial monitor (115200) if you can: log tags `CHL` (challenge), `LLS` 
 - [ ] Page back, then forward again: re-read pages add nothing.
 - [ ] Jump via the table of contents: the jump itself adds nothing. Reading forward from the new spot counts.
 - [ ] Reach 20: the status bar shows `Today done!`. Sleep: the cover appears with a strip at the bottom.
-- [ ] **Settings → General → Reading stats** shows the bars and figures.
+- [ ] **Reading Challenge → Reading stats** shows the bars and figures; **Year** shows the grid, the Pages shades and the Books timeline.
 - [ ] With File Transfer running, `http://<ip>/challenge` shows the heatmap, and the CSV downloads.
 
 **Escalation** (quick test: change the nudge hours to the current hour and the next one)
