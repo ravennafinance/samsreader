@@ -216,6 +216,8 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                           "challengeUrgentHour", StrId::STR_CAT_SYSTEM));
   emit(SettingInfo::Toggle(StrId::STR_CHALLENGE_LIVE_LOCK, &CrossPointSettings::challengeLiveLockScreen,
                            "challengeLiveLockScreen", StrId::STR_CAT_SYSTEM));
+  emit(SettingInfo::Toggle(StrId::STR_CHALLENGE, &CrossPointSettings::challengeSleepMigrated, "challengeSleepMigrated")
+           .withWebHidden());
 
   // --- System ---
   emit(SettingInfo::Value(

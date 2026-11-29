@@ -703,6 +703,12 @@ void setup() {
     SETTINGS.readerMenuStyle = CrossPointSettings::READER_MENU_TOOLBAR;
   }
   SETTINGS.loadFromFile();
+  // samsreader: switch an existing install to the Challenge lock screen once.
+  if (!SETTINGS.challengeSleepMigrated) {
+    SETTINGS.challengeSleepMigrated = 1;
+    SETTINGS.sleepScreen = CrossPointSettings::SLEEP_SCREEN_MODE::CHALLENGE;
+    SETTINGS.saveToFile();
+  }
   // Push the saved timezone's POSIX rule into the clock (migrating the legacy
   // UTC-offset setting on first boot after the update).
   timezones::applyToClock();

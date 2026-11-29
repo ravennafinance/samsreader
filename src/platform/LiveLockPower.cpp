@@ -69,6 +69,8 @@ uint32_t planSleepMinutes(const bool afterTimerWake) {
   // Only the X4 is known to keep its latch and deep-sleep on battery (the HAL
   // holds GPIO13 HIGH for an armed timer only there).
   if (BoardConfig::ACTIVE.board != BoardConfig::Board::XteinkX4) return 0;
+  // No SD card: settings never loaded, nothing to show; never keep waking.
+  if (!Storage.ready()) return 0;
   if (!challenge::liveLockScreenWanted()) return 0;
   const uint16_t percent = powerManager.getBatteryPercentage();
   if (percent < MIN_TIMER_BATTERY_PERCENT) {

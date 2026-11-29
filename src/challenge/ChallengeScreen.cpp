@@ -150,8 +150,21 @@ bool drawFull(const GfxRenderer& r, const ScreenModel& m) {
   }
 
   const Summary& s = m.summary;
-  const LocalTime& t = m.now;
   // Header: date of the Reading Day (before rollover it's still "yesterday").
+  LocalTime t = m.now;
+  if (t.hour < m.config.rolloverHour) {
+    static const uint8_t DAYS[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (t.day > 1) {
+      t.day--;
+    } else if (t.month > 1) {
+      t.month--;
+      t.day = DAYS[t.month - 1] + (t.month == 2 && isLeapYear(t.year) ? 1 : 0);
+    } else {
+      t.year--;
+      t.month = 12;
+      t.day = 31;
+    }
+  }
   snprintf(buf, sizeof(buf), "%s %d %s%s", WEEKDAYS[weekday(t.year, t.month, t.day)], t.day, MONTHS[t.month - 1],
            m.live ? "" : "  (clock ?)");
   r.drawCenteredText(UI_10_FONT_ID, 28, buf);

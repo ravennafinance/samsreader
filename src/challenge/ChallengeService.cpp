@@ -23,7 +23,7 @@ constexpr const char* YEAR_TMP = "/.crosspoint/challenge/year.tmp";
 constexpr const char* REVIEW_PATH = "/.crosspoint/challenge/review.bin";
 constexpr const char* CONTEXT_PATH = "/.crosspoint/challenge/context.bin";
 constexpr uint32_t MAGIC = 0x48435253;  // "SRCH"
-constexpr uint16_t VERSION = 1;
+constexpr uint16_t VERSION = 2;
 constexpr uint32_t MAX_DWELL_SECONDS = 1800;
 
 struct FileHeader {
@@ -95,24 +95,42 @@ uint16_t wordsPerPageSetting() {
 void ensureLoaded() {
   if (loaded) return;
   loaded = true;
-  if (!readBlob(YEAR_PATH, &yearState, sizeof(yearState))) {
+  if (!readBlob(YEAR_PATH, &yearState, sizeof(yearState)) && !readBlob(YEAR_TMP, &yearState, sizeof(yearState))) {
     yearState = YearState{};
+    // Never overwrite a year we failed to read: keep it aside for recovery.
+    if (Storage.exists(YEAR_PATH)) {
+      LOG_ERR("CHL", "Unreadable challenge state, moved to year.bad");
+      Storage.remove("/.crosspoint/challenge/year.bad");
+      Storage.rename(YEAR_PATH, "/.crosspoint/challenge/year.bad");
+    }
   }
   if (!readBlob(CONTEXT_PATH, &context, sizeof(context))) context = ReadingContext{};
 }
 
 // Starts the first year, or rolls over to a new one (keeping the old for the
 // Year Review). Needs a Reading Day, so only runs with a clock.
-void ensureYear(const ReadingDay& today) {
+void ensureYear(const ReadingDay& today, const bool live) {
+  // A lagging clock (X4 after a power-off) must not start a year or pick a day.
+  if (!live) return;
+  if (yearState.unattributedWords > 0 && yearState.active() && !needsYearReview(yearState, today)) {
+    addWords(yearState, today, yearState.unattributedWords);
+    yearState.unattributedWords = 0;
+    dirty = true;
+  }
   if (!yearState.active()) {
+    const uint32_t pending = yearState.unattributedWords;
     startYear(yearState, today);
+    if (pending > 0) addWords(yearState, today, pending);
     dirty = true;
     LOG_INF("CHL", "Challenge started %d day %d", today.year, today.dayOfYear);
     return;
   }
   if (needsYearReview(yearState, today)) {
+    const uint32_t pending = yearState.unattributedWords;
+    yearState.unattributedWords = 0;
     writeBlob(REVIEW_PATH, "/.crosspoint/challenge/review.tmp", &yearState, sizeof(yearState));
     startYear(yearState, ReadingDay{today.year, 0});
+    if (pending > 0) addWords(yearState, today, pending);
     dirty = true;
   }
 }
@@ -151,7 +169,7 @@ const YearState& state() {
   ensureLoaded();
   LocalTime now{};
   bool live = false;
-  if (localNow(now, live)) ensureYear(readingDayOf(now, SETTINGS.challengeRolloverHour));
+  if (localNow(now, live)) ensureYear(readingDayOf(now, SETTINGS.challengeRolloverHour), live);
   return yearState;
 }
 
@@ -162,7 +180,7 @@ void creditPage(const std::string& bookPath, const PageInfo& page, const uint32_
   bool live = false;
   if (!localNow(now, live)) return;  // no clock at all: nothing to attribute to
   const ReadingDay today = readingDayOf(now, SETTINGS.challengeRolloverHour);
-  ensureYear(today);
+  ensureYear(today, live);
 
   const std::string markPath = bookMarkPath(bookPath);
   BookMark mark = loadBookMark(markPath);
@@ -172,7 +190,14 @@ void creditPage(const std::string& bookPath, const PageInfo& page, const uint32_
   dirty = true;
   if (!beyond) return;  // re-reading earns nothing
 
-  addWords(yearState, today, page.words);
+  if (live && yearState.active()) {
+    addWords(yearState, today, page.words);
+  } else {
+    yearState.unattributedWords += page.words;
+  }
+  // Year first, then the mark: a crash between them can only re-credit a page,
+  // never lose one.
+  flush();
   mark.started = 1;
   mark.spineIndex = page.spineIndex;
   mark.textOffset = page.textOffset;
@@ -198,6 +223,13 @@ void setReadingContext(const char* title, const uint32_t chapterRemainingWords) 
   ensureLoaded();
   strncpy(context.title, title ? title : "", sizeof(context.title) - 1);
   context.title[sizeof(context.title) - 1] = '\0';
+  // Don't leave half a UTF-8 character at the cut.
+  size_t len = strlen(context.title);
+  if (len == sizeof(context.title) - 1) {
+    while (len > 0 && (static_cast<uint8_t>(context.title[len - 1]) & 0xC0) == 0x80) --len;
+    if (len > 0 && (static_cast<uint8_t>(context.title[len - 1]) & 0xC0) == 0xC0) --len;
+    context.title[len] = '\0';
+  }
   context.chapterRemainingWords = chapterRemainingWords;
   writeBlob(CONTEXT_PATH, "/.crosspoint/challenge/context.tmp", &context, sizeof(context));
 }
@@ -210,8 +242,14 @@ const ReadingContext& readingContext() {
 bool summaryNow(Summary& out, LocalTime& now, bool& live) {
   ensureLoaded();
   if (!localNow(now, live)) return false;
-  ensureYear(readingDayOf(now, SETTINGS.challengeRolloverHour));
+  ensureYear(readingDayOf(now, SETTINGS.challengeRolloverHour), live);
+  if (!yearState.active()) return false;  // nothing to show before the first real clock
   out = summarize(yearState, config(), now);
+  if (!live) {
+    // The hour may be stale: no Escalation, and no evening/sad nagging.
+    out.escalation = Escalation::Calm;
+    if (out.mood == Mood::Tired) out.mood = Mood::Waiting;
+  }
   return true;
 }
 
@@ -247,7 +285,7 @@ bool nextWakeMinutes(uint32_t& minutes) {
   LocalTime now{};
   bool live = false;
   if (!localNow(now, live)) return false;
-  ensureYear(readingDayOf(now, SETTINGS.challengeRolloverHour));
+  ensureYear(readingDayOf(now, SETTINGS.challengeRolloverHour), live);
   minutes = minutesUntilNextChange(yearState, config(), now);
   return true;
 }

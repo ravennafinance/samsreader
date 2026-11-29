@@ -50,6 +50,9 @@ struct YearState {
   uint32_t wordsByDay[MAX_DAYS] = {};
   uint16_t booksFinished = 0;
   uint32_t readingSeconds = 0;  // total active reading time this year
+  // Read Pages (words) earned while the clock was not trustworthy; credited
+  // to the Reading Day of the next time sync.
+  uint32_t unattributedWords = 0;
 
   bool active() const { return year != 0; }
 };

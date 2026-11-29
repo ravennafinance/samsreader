@@ -337,6 +337,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t challengeTiredHour = 17;
   uint8_t challengeUrgentHour = 21;
   uint8_t challengeLiveLockScreen = 1;
+  uint8_t challengeSleepMigrated = 0;  // one-time switch of an existing install to CHALLENGE
   // E-ink refresh frequency (default 15 pages)
   uint8_t refreshFrequency = REFRESH_15;
   uint8_t hyphenationEnabled = 0;
