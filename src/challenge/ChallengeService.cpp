@@ -316,7 +316,7 @@ bool readingStripText(char* buf, const size_t size) {
   bool live = false;
   if (!summaryNow(s, now, live)) return false;
   const Config c = config();
-  if (s.todayStatus == DayStatus::Done) {
+  if (s.todayStatus == DayStatus::Done || s.todayStatus == DayStatus::Refilled) {
     snprintf(buf, size, "Today done!");
   } else {
     snprintf(buf, size, "Today %lu/%u", static_cast<unsigned long>(s.todayWords / c.wordsPerPage),
