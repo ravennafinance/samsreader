@@ -1,0 +1,84 @@
+name: samsreader prototype build
+
+# Builds the X3/X4 firmware for the samsreader fork (Reading Challenge) and
+# publishes it as a pre-release, so it can be flashed from the browser with
+# the CrossPoint web flasher without a local toolchain.
+
+on:
+  push:
+    branches: ['claude/**', 'main', 'master']
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: samsreader-prototype-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: false
+
+      - name: Install PlatformIO Core
+        run: |
+          uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip
+          uv pip install --system -U "littlefs-python>=0.16.0" "fatfs-ng>=0.1.14" "pyyaml>=6.0.2" \
+            "rich-click>=1.8.6" "zopfli>=0.2.2" "intelhex>=2.3.0" "rich>=14.0.0" "urllib3<2" \
+            "cryptography>=45.0.3" "certifi>=2025.8.3" "ecdsa>=0.19.1" "bitstring>=4.3.1" \
+            "reedsolo>=1.5.3,<1.8" "esp-idf-size>=2.0.0" "esp-coredump>=1.14.0"
+
+      - name: Cache PlatformIO packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-v2-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: pio-v2-${{ runner.os }}-
+
+      - name: Host tests (Reading Challenge core)
+        run: |
+          cmake -S test -B build/test
+          cmake --build build/test --target ReadingChallengeTest -j4
+          build/test/reading_challenge/ReadingChallengeTest
+
+      - name: Build firmware (X3/X4)
+        run: pio run -e default
+
+      - name: Collect firmware
+        run: |
+          mkdir -p out
+          cp .pio/build/default/firmware.bin "out/samsreader-x4-${GITHUB_SHA::7}.bin"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: samsreader-x4-firmware
+          path: out/*.bin
+
+      - name: Publish pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: prototype-${{ github.run_number }}
+          name: samsreader prototype ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          body: |
+            Reading Challenge prototype for the Xteink X4 (also runs on X3).
+            Built from ${{ github.sha }} on ${{ github.ref_name }}.
+            Flash `samsreader-x4-*.bin` with the CrossPoint web flasher ("custom firmware" / local file)
+            or `esptool.py --chip esp32c3 write_flash 0x10000 <file>`. See docs/reading-challenge.md.
+          files: out/*.bin
