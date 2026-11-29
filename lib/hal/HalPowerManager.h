@@ -43,7 +43,13 @@ class HalPowerManager {
   // wakeOnHeldButton: arm the wake without waiting for the power button's
   // release, so a press that is still down wakes the device straight back up
   // through the normal power-button wake path.
-  void startDeepSleep(HalGPIO& gpio, bool wakeOnHeldButton = false) const;
+  //
+  // timerWakeUs requests an ESP-IDF one-shot timer in microseconds; zero adds
+  // no timer. Existing board shutdown and button-wake behavior is unchanged.
+  // Timer wake requires ESP power through sleep and an IDF-accepted duration.
+  // Callers pass timerWakeUs as an explicit third argument so positional
+  // second arguments keep their held-button meaning.
+  void startDeepSleep(HalGPIO& gpio, bool wakeOnHeldButton = false, uint64_t timerWakeUs = 0) const;
 
 #if FREEINK_DEVICE_PICCO
   // While USB powers the device, light-sleep instead of deep sleep (deep sleep
@@ -55,6 +61,10 @@ class HalPowerManager {
 
   // Get battery percentage (range 0-100)
   uint16_t getBatteryPercentage() const;
+
+  // Raw battery voltage in millivolts (0 when the board cannot read it). Used by
+  // the Live Lock Screen battery log to measure real sleep drain.
+  uint16_t getBatteryMillivolts() const;
 
   // RAII helper class to manage power saving locks
   // Usage: create an instance of Lock in a scope to disable power saving, for example when running a task that needs

@@ -13,6 +13,8 @@ STUBS = {
 #include <cstdlib>
 #include <ctime>
 #include <sys/time.h>
+#define RTC_DATA_ATTR
+#define RTC_NOINIT_ATTR
 using portMUX_TYPE = int;
 #define portMUX_INITIALIZER_UNLOCKED 0
 #define portENTER_CRITICAL(lock) ((void)(lock))

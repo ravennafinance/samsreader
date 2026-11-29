@@ -53,5 +53,8 @@ int64_t trustedNow();
 // sync or an RTC adopt, kept across deep sleep and software restarts (RTC
 // memory), lost on power-off. False means trustedNow() may lag (the X4 after a battery cut).
 bool isLive();
+// Epoch of the last successful SNTP sync this power cycle, or 0 when none
+// (kept across deep sleep, cleared by a power-off).
+int64_t lastSyncEpoch();
 
 }  // namespace trustedtime

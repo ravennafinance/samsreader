@@ -41,6 +41,9 @@ int64_t ramFloor = 0;
 constexpr uint32_t LIVE_MAGIC = 0x5A17C10C;
 RTC_NOINIT_ATTR uint32_t clockLiveMagic;
 void markLive() { clockLiveMagic = LIVE_MAGIC; }
+// Epoch of the last successful SNTP sync (RTC memory; only meaningful while
+// the clock is live). Lets the Live Lock Screen resync once a day.
+RTC_NOINIT_ATTR int64_t lastSync;
 portMUX_TYPE ramFloorLock = portMUX_INITIALIZER_UNLOCKED;
 
 // Raises the in-RAM floor to `value` if higher; returns the resulting floor.
@@ -70,6 +73,7 @@ void writeFloor(const int64_t value) {
 // SNTP sync callback (lwIP task context; Preferences/NVS is mutex-guarded).
 void onTimeSynced(struct timeval*) {
   markLive();
+  lastSync = static_cast<int64_t>(time(nullptr));
   note();
 }
 
@@ -136,12 +140,20 @@ bool syncNow(const uint32_t timeoutMs) {
   // configureSntp() (configTzTime) restarts SNTP if already running.
   configureSntp();
   const unsigned long deadline = millis() + timeoutMs;
-  while (sntp_get_sync_status() != SNTP_SYNC_STATUS_COMPLETED && static_cast<long>(deadline - millis()) > 0) {
+  // sntp_get_sync_status() clears COMPLETED back to RESET when it reports it
+  // (IDF lwip sntp.c), so capture the first COMPLETED instead of reading twice.
+  bool synced = false;
+  while (true) {
+    if (sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
+      synced = true;
+      break;
+    }
+    if (static_cast<long>(deadline - millis()) <= 0) break;
     delay(100);
   }
-  const bool synced = sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED;
   if (synced) {
     markLive();
+    lastSync = static_cast<int64_t>(time(nullptr));
     note();
   }
   return synced;
@@ -155,5 +167,7 @@ int64_t trustedNow() {
 }
 
 bool isLive() { return clockLiveMagic == LIVE_MAGIC; }
+
+int64_t lastSyncEpoch() { return isLive() ? lastSync : 0; }
 
 }  // namespace trustedtime
