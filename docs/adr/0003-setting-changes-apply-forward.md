@@ -1,0 +1,3 @@
+# Challenge setting changes apply from the day they're made
+
+When the Daily Target, the Credit Cap or the page size changes mid-year, past Reading Days keep the outcome they had: a day that was done stays done. We store a short history of setting changes (the date and the new values) and fold each day with the settings valid on that day; the Year Target is the sum of each day's target. Recalculating the whole year with the new settings would have been simpler, but it would silently repaint the past (black days turning white) and make the Balance jump. Words read are always stored raw, so a history entry is all that's needed.
