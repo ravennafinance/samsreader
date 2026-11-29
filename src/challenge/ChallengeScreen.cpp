@@ -170,7 +170,7 @@ bool drawFull(const GfxRenderer& r, const ScreenModel& m) {
   r.drawCenteredText(UI_10_FONT_ID, 28, buf);
 
   // Mascot
-  const int catY = 70;
+  const int catY = 110;
   r.drawImage(catFor(s.mood), (w - CHALLENGE_CAT_SIZE) / 2, catY, CHALLENGE_CAT_SIZE, CHALLENGE_CAT_SIZE);
 
   // Today's pages, big.
@@ -191,7 +191,7 @@ bool drawFull(const GfxRenderer& r, const ScreenModel& m) {
   if (line2[0]) r.drawCenteredText(UI_10_FONT_ID, barY + 86, line2);
 
   // Stats row
-  const int rowY = barY + 150;
+  const int rowY = barY + 180;
   r.drawLine(40, rowY - 20, w - 40, rowY - 20, true);
   char streak[16];
   snprintf(streak, sizeof(streak), "%u", s.streak);

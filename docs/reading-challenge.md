@@ -6,6 +6,8 @@ decisions are recorded in [docs/adr/](adr/).
 
 ## What's in the prototype
 
+![Approximate lock screen mockup (real fonts and spacing differ slightly)](challenge-screen-mockup.png)
+
 | Feature | Where |
 | --- | --- |
 | Pages counted in **Standard Pages** (250 words each), only forward progress past the furthest point in a book, a page must stay on screen for 2 s | EPUB reader |
