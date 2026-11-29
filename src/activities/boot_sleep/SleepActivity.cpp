@@ -729,6 +729,12 @@ void SleepActivity::onEnter() {
     return renderTransparentCustomSleepScreen();
   }
 
+  // The Challenge Screen also redraws on Live Lock Screen timer wakes, where a
+  // "going to sleep" popup would flash on a blank panel: draw it directly.
+  if (sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::CHALLENGE) {
+    return renderChallengeSleepScreen();
+  }
+
   // Show popup with reader orientation only when going to sleep from reader
   if (APP_STATE.lastSleepFromReader) {
     ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
