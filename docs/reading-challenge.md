@@ -26,6 +26,16 @@ Not yet built: the Year Review screen on 1 January (the data is saved for it), a
 
 ## Flashing
 
+### From your phone (no PC)
+
+1. On your phone, download `samsreader-x4-<sha>.bin` from the repo's **Releases** page (the newest "samsreader prototype").
+2. On the reader, start **File Transfer**. Open the address it shows in your phone's browser and upload the `.bin` file.
+3. On the reader, go to **Settings → General → SD Card Firmware Update** and pick the file. The reader checks it, asks you to confirm, flashes it and restarts.
+4. **Going back:** do the same with an official CrossPoint `.bin` from the CrossPoint releases page. Keep that file on the SD card before you start, just in case.
+5. **If the new firmware doesn't start properly:** hold **UP + POWER** at boot for recovery mode, which opens the SD Card Firmware Update directly. If even that doesn't work, you need a PC with USB (see below).
+
+### With a PC
+
 1. Get the firmware:
    - **GitHub:** go to the repo's **Releases** page and download `samsreader-x4-<sha>.bin` from the newest "samsreader prototype" pre-release. You can also get it from the **Actions** tab, "samsreader prototype build" run, artifact.
    - **Local build:** `pio run -e default` builds `.pio/build/default/firmware.bin`.
