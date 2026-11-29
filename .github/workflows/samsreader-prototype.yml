@@ -47,8 +47,17 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: pio-v2-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
-          restore-keys: pio-v2-${{ runner.os }}-
+          key: pio-v3-${{ runner.os }}-default-${{ hashFiles('platformio.ini') }}
+          restore-keys: pio-v3-${{ runner.os }}-default-
+
+      - name: Pin pioarduino core inside the platform penv
+        run: |
+          set -euo pipefail
+          # Same workaround as upstream ci.yml: keep the platform penv's core on
+          # 6.1.19 or SCons gets reinstalled mid-build (FortranCommon error).
+          pio pkg install -e default
+          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
+          ~/.platformio/penv/bin/pio --version
 
       - name: Host tests (Reading Challenge core)
         run: |
