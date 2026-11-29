@@ -10,6 +10,7 @@
 #include <ctime>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <new>
 
 #include "CrossPointSettings.h"
@@ -24,7 +25,8 @@ constexpr const char* YEAR_PATH = "/.crosspoint/challenge/year.bin";
 constexpr const char* YEAR_TMP = "/.crosspoint/challenge/year.tmp";
 constexpr const char* CONTEXT_PATH = "/.crosspoint/challenge/context.bin";
 constexpr uint32_t MAGIC = 0x48435253;  // "SRCH"
-constexpr uint16_t VERSION = 3;  // YearState gained settings periods (appended)
+constexpr uint16_t VERSION = 2;       // book marks, context (layout unchanged)
+constexpr uint16_t YEAR_VERSION = 3;  // YearState gained settings periods (appended)
 constexpr uint32_t MAX_DWELL_SECONDS = 1800;
 
 struct FileHeader {
@@ -40,6 +42,11 @@ struct BookMark {
   uint8_t finished = 0;
 };
 
+// The reader (render task) credits pages while the main loop sleeps, syncs or
+// shows stats: every public entry point takes this lock (recursive: entry
+// points call each other).
+std::recursive_mutex serviceLock;
+
 YearState yearState;
 ReadingContext context;
 bool loaded = false;
@@ -52,17 +59,18 @@ bool readBlob(const char* path, void* data, uint16_t size) {
   // Newer fields are only ever appended, so an older, shorter record is read
   // into the start of `data` and the rest keeps its defaults.
   bool ok = file.read(&header, sizeof(header)) == sizeof(header) && header.magic == MAGIC && header.version >= 2 &&
-            header.version <= VERSION && header.size <= size && header.size > 0 &&
+            header.version <= YEAR_VERSION && header.size <= size && header.size > 0 &&
             file.read(data, header.size) == header.size;
   file.close();
   return ok;
 }
 
-bool writeBlob(const char* path, const char* tmpPath, const void* data, uint16_t size) {
+bool writeBlob(const char* path, const char* tmpPath, const void* data, uint16_t size,
+               const uint16_t version = VERSION) {
   Storage.mkdir(DIR);
   HalFile file;
   if (!Storage.openFileForWrite("CHL", tmpPath, file)) return false;
-  const FileHeader header{MAGIC, VERSION, size};
+  const FileHeader header{MAGIC, version, size};
   bool ok = file.write(&header, sizeof(header)) == sizeof(header) &&
             file.write(static_cast<const uint8_t*>(data), size) == size;
   file.flush();
@@ -96,6 +104,15 @@ uint16_t wordsPerPageSetting() {
   return VALUES[i < 4 ? i : 1];
 }
 
+// Cut a string that was truncated to fit `size` back to a whole UTF-8 character.
+void trimUtf8(char* s, const size_t size) {
+  size_t len = strlen(s);
+  if (len < size - 1) return;
+  while (len > 0 && (static_cast<uint8_t>(s[len - 1]) & 0xC0) == 0x80) --len;
+  if (len > 0 && (static_cast<uint8_t>(s[len - 1]) & 0xC0) == 0xC0) --len;
+  s[len] = '\0';
+}
+
 std::string bookSpansPath(const int year) {
   return std::string(DIR) + "/books-" + std::to_string(year) + ".bin";
 }
@@ -117,6 +134,7 @@ void recordBookSpan(const std::string& bookPath, const char* title, const Readin
     spans[index].firstDay = day.dayOfYear;
     spans[index].lastDay = -1;
     strncpy(spans[index].title, title ? title : "", sizeof(spans[index].title) - 1);
+    trimUtf8(spans[index].title, sizeof(spans[index].title));
   }
   BookSpan& span = spans[index];
   if (span.lastDay != day.dayOfYear) span.days++;
@@ -181,7 +199,12 @@ void ensureYear(const ReadingDay& today, const bool live) {
     char archiveTmp[64];
     snprintf(archive, sizeof(archive), "%s/year-%d.bin", DIR, yearState.year);
     snprintf(archiveTmp, sizeof(archiveTmp), "%s/year-%d.tmp", DIR, yearState.year);
-    writeBlob(archive, archiveTmp, &yearState, sizeof(yearState));
+    if (!writeBlob(archive, archiveTmp, &yearState, sizeof(yearState), YEAR_VERSION)) {
+      // Never drop a year we couldn't archive; retry on the next call.
+      yearState.unattributedWords = pending;
+      LOG_ERR("CHL", "Year archive failed; rollover postponed");
+      return;
+    }
     startYear(yearState, ReadingDay{today.year, 0});
     if (pending > 0) addWords(yearState, today, pending);
     dirty = true;
@@ -221,6 +244,7 @@ bool localNow(LocalTime& out, bool& live) {
 }
 
 const YearState& state() {
+  std::lock_guard<std::recursive_mutex> guard(serviceLock);
   ensureLoaded();
   LocalTime now{};
   bool live = false;
@@ -229,6 +253,7 @@ const YearState& state() {
 }
 
 void creditPage(const std::string& bookPath, const char* title, const PageInfo& page, const uint32_t dwellSeconds) {
+  std::lock_guard<std::recursive_mutex> guard(serviceLock);
   if (!enabled() || !page.valid) return;
   ensureLoaded();
   LocalTime now{};
@@ -245,7 +270,7 @@ void creditPage(const std::string& bookPath, const char* title, const PageInfo& 
   dirty = true;
   if (!beyond) return;  // re-reading earns nothing
 
-  if (live && yearState.active()) {
+  if (live && yearState.active() && yearState.year == today.year) {
     addWords(yearState, today, page.words);
     recordBookSpan(bookPath, title, today, page.words);
   } else {
@@ -262,6 +287,7 @@ void creditPage(const std::string& bookPath, const char* title, const PageInfo& 
 }
 
 void markBookFinished(const std::string& bookPath) {
+  std::lock_guard<std::recursive_mutex> guard(serviceLock);
   if (!enabled()) return;
   ensureLoaded();
   const std::string markPath = bookMarkPath(bookPath);
@@ -276,6 +302,7 @@ void markBookFinished(const std::string& bookPath) {
 }
 
 void setReadingContext(const char* title, const uint32_t chapterRemainingWords) {
+  std::lock_guard<std::recursive_mutex> guard(serviceLock);
   ensureLoaded();
   strncpy(context.title, title ? title : "", sizeof(context.title) - 1);
   context.title[sizeof(context.title) - 1] = '\0';
@@ -291,11 +318,13 @@ void setReadingContext(const char* title, const uint32_t chapterRemainingWords) 
 }
 
 const ReadingContext& readingContext() {
+  std::lock_guard<std::recursive_mutex> guard(serviceLock);
   ensureLoaded();
   return context;
 }
 
 bool summaryNow(Summary& out, LocalTime& now, bool& live) {
+  std::lock_guard<std::recursive_mutex> guard(serviceLock);
   ensureLoaded();
   if (!localNow(now, live)) return false;
   ensureYear(readingDayOf(now, SETTINGS.challengeRolloverHour), live);
@@ -310,6 +339,7 @@ bool summaryNow(Summary& out, LocalTime& now, bool& live) {
 }
 
 bool readingStripText(char* buf, const size_t size) {
+  std::lock_guard<std::recursive_mutex> guard(serviceLock);
   if (!enabled()) return false;
   Summary s;
   LocalTime now{};
@@ -326,6 +356,7 @@ bool readingStripText(char* buf, const size_t size) {
 }
 
 bool loadYear(const int year, YearState& out) {
+  std::lock_guard<std::recursive_mutex> guard(serviceLock);
   ensureLoaded();
   if (yearState.active() && yearState.year == year) {
     out = yearState;
@@ -334,15 +365,26 @@ bool loadYear(const int year, YearState& out) {
   char path[64];
   snprintf(path, sizeof(path), "%s/year-%d.bin", DIR, year);
   out = YearState{};
-  if (!readBlob(path, &out, sizeof(out))) return false;
+  char tmp[64];
+  snprintf(tmp, sizeof(tmp), "%s/year-%d.tmp", DIR, year);
+  // review.bin: where older firmware put a finished year.
+  if (!readBlob(path, &out, sizeof(out)) && !readBlob(tmp, &out, sizeof(out))) {
+    out = YearState{};
+    if (!readBlob("/.crosspoint/challenge/review.bin", &out, sizeof(out))) return false;
+  }
   // Before archives existed, the finished year went to review.bin.
   return out.year == year;
 }
 
 int loadBookSpans(const int year, BookSpan* out, const int max) {
+  std::lock_guard<std::recursive_mutex> guard(serviceLock);
   HalFile file;
   const std::string path = bookSpansPath(year);
-  if (!Storage.openFileForRead("CHL", path.c_str(), file)) return 0;
+  // After a power cut mid-replace only the temp file may exist.
+  if (!Storage.openFileForRead("CHL", path.c_str(), file) &&
+      !Storage.openFileForRead("CHL", (path + ".tmp").c_str(), file)) {
+    return 0;
+  }
   int n = 0;
   while (n < max && file.read(&out[n], sizeof(BookSpan)) == sizeof(BookSpan)) ++n;
   file.close();
@@ -355,6 +397,7 @@ bool liveLockScreenWanted() {
 }
 
 bool nextWakeMinutes(uint32_t& minutes) {
+  std::lock_guard<std::recursive_mutex> guard(serviceLock);
   ensureLoaded();
   LocalTime now{};
   bool live = false;
@@ -365,8 +408,9 @@ bool nextWakeMinutes(uint32_t& minutes) {
 }
 
 void flush() {
+  std::lock_guard<std::recursive_mutex> guard(serviceLock);
   if (!dirty) return;
-  if (writeBlob(YEAR_PATH, YEAR_TMP, &yearState, sizeof(yearState))) {
+  if (writeBlob(YEAR_PATH, YEAR_TMP, &yearState, sizeof(yearState), YEAR_VERSION)) {
     dirty = false;
   } else {
     LOG_ERR("CHL", "Failed to save challenge state");

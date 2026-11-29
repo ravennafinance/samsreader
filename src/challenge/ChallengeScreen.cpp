@@ -137,7 +137,8 @@ void messages(const ScreenModel& m, char* line1, char* line2, const size_t size)
 ScreenModel currentModel() {
   ScreenModel m;
   m.config = config();
-  m.hasClock = summaryNow(m.summary, m.now, m.live);
+  // daysElapsed 0: the (lagging) clock's day isn't part of the year.
+  m.hasClock = summaryNow(m.summary, m.now, m.live) && m.summary.daysElapsed > 0;
   m.context = &readingContext();
   m.year = &state();
   return m;
@@ -203,36 +204,62 @@ void drawRing(const GfxRenderer& r, const int cx, const int cy, const int outer,
   r.drawArc(inner, cx, cy, -1, 1, 2, true);
   r.drawArc(inner, cx, cy, 1, 1, 2, true);
   if (frac <= 0.0f) return;
-  const float limit = std::min(frac, 1.0f) * 6.2831853f;
+  // Clockwise pseudo-angle from 12 o'clock in [0, 4): monotonic in the real
+  // angle, so one sin/cos for the end point and integer-ish math per pixel.
+  const auto pseudo = [](const float x, const float y) {  // x right, y up
+    const float ax = fabsf(x);
+    const float ay = fabsf(y);
+    const float t = (ax + ay) > 0 ? ax / (ax + ay) : 0.0f;  // 0 on the y axis, 1 on the x axis
+    if (x >= 0 && y >= 0) return t;                         // 12 -> 3 o'clock
+    if (x >= 0) return 2.0f - t;                            // 3 -> 6
+    if (y < 0) return 2.0f + t;                             // 6 -> 9
+    return 4.0f - t;                                        // 9 -> 12
+  };
+  const float full = std::min(frac, 1.0f);
+  const float endAngle = full * 6.2831853f;
+  const float limit = full >= 1.0f ? 4.0f : pseudo(sinf(endAngle), cosf(endAngle));
   const int o2 = outer * outer;
   const int i2 = inner * inner;
   for (int dy = -outer; dy <= outer; ++dy) {
     for (int dx = -outer; dx <= outer; ++dx) {
       const int d2 = dx * dx + dy * dy;
       if (d2 > o2 || d2 < i2) continue;
-      // Angle clockwise from 12 o'clock, 0..2pi.
-      float a = atan2f(static_cast<float>(dx), static_cast<float>(-dy));
-      if (a < 0) a += 6.2831853f;
-      if (a <= limit) r.drawPixel(cx + dx, cy + dy, true);
+      if (pseudo(static_cast<float>(dx), static_cast<float>(-dy)) <= limit) r.drawPixel(cx + dx, cy + dy, true);
     }
   }
 }
 
-// The open book's thumbnail (cached BMP), height h, top-left at x,y.
-bool drawBookThumb(const GfxRenderer& r, const int x, const int y, const int h) {
-  if (APP_STATE.openEpubPath.empty() || !FsHelpers::hasReflowableBookExtension(APP_STATE.openEpubPath)) return false;
-  Epub epub(APP_STATE.openEpubPath, "/.crosspoint");
-  if (!epub.load(true, true)) return false;
-  const std::string path = epub.getThumbBmpPath(h);
-  if (!Storage.exists(path.c_str()) && !epub.generateThumbBmp(h)) return false;
+// The open book's thumbnail (one cached size for both layouts), drawn within
+// maxW x maxH at x,y. Returns the drawn width, 0 when there is none.
+constexpr int THUMB_HEIGHT = 116;
+int drawBookThumb(const GfxRenderer& r, const int x, const int y, const int maxW, const int maxH) {
+  static std::string failedFor;  // don't retry a book without a usable cover on every wake
+  const std::string& book = APP_STATE.openEpubPath;
+  if (book.empty() || book == failedFor || !FsHelpers::hasReflowableBookExtension(book)) return 0;
+  Epub epub(book, "/.crosspoint");
+  std::string path;
+  if (epub.load(true, true)) {
+    path = epub.getThumbBmpPath(THUMB_HEIGHT);
+    if (!Storage.exists(path.c_str()) && !epub.generateThumbBmp(THUMB_HEIGHT)) path.clear();
+  }
   HalFile file;
-  if (!Storage.openFileForRead("CHL", path, file)) return false;
+  if (path.empty() || !Storage.openFileForRead("CHL", path, file)) {
+    failedFor = book;
+    return 0;
+  }
   Bitmap bmp(file);
-  if (bmp.parseHeaders() != BmpReaderError::Ok) return false;
-  const int w = std::min(bmp.getWidth(), h);
-  if (!r.drawBitmap(bmp, x, y, w, h)) return false;
-  r.drawRect(x - 1, y - 1, std::min(bmp.getWidth(), w) + 2, std::min(bmp.getHeight(), h) + 2, true);
-  return true;
+  if (bmp.parseHeaders() != BmpReaderError::Ok) {
+    failedFor = book;
+    return 0;
+  }
+  // Scale to fit the box, keeping the aspect ratio.
+  const float scale = std::min(1.0f, std::min(static_cast<float>(maxW) / bmp.getWidth(),
+                                              static_cast<float>(maxH) / bmp.getHeight()));
+  const int w = static_cast<int>(bmp.getWidth() * scale);
+  const int h = static_cast<int>(bmp.getHeight() * scale);
+  if (!r.drawBitmap(bmp, x, y, w, h)) return 0;
+  r.drawRect(x - 1, y - 1, w + 2, h + 2, true);
+  return w;
 }
 
 void headerDate(const ScreenModel& m, char* buf, const size_t size) {
@@ -309,7 +336,7 @@ void drawYearGrid(const GfxRenderer& r, const YearState& ys, const Config& curre
       if (idx == todayIdx) {
         r.drawRect(cx, cy, bw, bh, 2, true);
       } else if (st[idx] == DayStatus::Pending) {
-        if (idx > todayIdx) {
+        if (idx > todayIdx && todayIdx >= 0) {
           // Future: dotted corners keep the shape of the year visible.
           r.drawPixel(cx, cy, true);
           r.drawPixel(cx + bw - 1, cy, true);
@@ -367,8 +394,8 @@ bool drawLoud(const GfxRenderer& r, const ScreenModel& m, const DayStatus* st) {
   // Book and figures at the bottom.
   const int by = h - 116;
   r.drawLine(24, by - 12, w - 24, by - 12, true);
-  const bool thumb = drawBookThumb(r, 24, by, 92);
-  const int tx = thumb ? 100 : 24;
+  const int thumbW = drawBookThumb(r, 24, by, 80, 92);
+  const int tx = thumbW > 0 ? 24 + thumbW + 12 : 24;
   if (m.context && m.context->title[0]) {
     const std::string title = r.truncatedText(UI_10_FONT_ID, m.context->title, w - tx - 160);
     r.drawText(UI_10_FONT_ID, tx, by + 8, title.c_str(), true, EpdFontFamily::BOLD);
@@ -407,7 +434,7 @@ void drawCalm(const GfxRenderer& r, const ScreenModel& m, const DayStatus* st) {
   snprintf(buf, sizeof(buf), "%ld / %ld", static_cast<long>(toPages(static_cast<int32_t>(s.yearWords), m.config)),
            static_cast<long>(toPages(static_cast<int32_t>(s.yearTargetWords), m.config)));
   r.drawText(UI_10_FONT_ID, tx, 138, buf);
-  drawBookThumb(r, w - 90, 20, 116);
+  drawBookThumb(r, w - 92, 20, 80, THUMB_HEIGHT);
 
   const int todayIdx = m.year->startDayOfYear + s.daysElapsed - 1;
   drawYearGrid(r, *m.year, m.config, st, todayIdx, 10, 176, w - 20, h - 176 - 40, false, false);

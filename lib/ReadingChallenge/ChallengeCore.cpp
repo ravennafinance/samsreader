@@ -29,22 +29,24 @@ int32_t foldDay(int32_t balance, uint32_t words, const Config& c) {
   return clampToInt32(next < cap ? next : cap);
 }
 
-// Status of a day whose target was read, given the Balance after it.
-DayStatus doneStatus(uint32_t words, int32_t balanceAfter, const Config& c) {
+// Status of a day whose target was read, given the Balance before and after
+// it. Refilled only when the extra pages actually filled the credit up.
+DayStatus doneStatus(uint32_t words, int32_t balanceBefore, int32_t balanceAfter, const Config& c) {
   const uint32_t cap = c.creditCapWords();
-  const bool refilled = words > c.dailyTargetWords() && cap > 0 && static_cast<int64_t>(balanceAfter) == cap;
+  const bool refilled = words > c.dailyTargetWords() && cap > 0 && static_cast<int64_t>(balanceAfter) == cap &&
+                        static_cast<int64_t>(balanceBefore) < cap;
   return refilled ? DayStatus::Refilled : DayStatus::Done;
 }
 
 // Status of a completed day given its words and the Balance after it.
-DayStatus completedStatus(uint32_t words, int32_t balanceAfter, const Config& c) {
-  if (words >= c.dailyTargetWords()) return doneStatus(words, balanceAfter, c);
+DayStatus completedStatus(uint32_t words, int32_t balanceBefore, int32_t balanceAfter, const Config& c) {
+  if (words >= c.dailyTargetWords()) return doneStatus(words, balanceBefore, balanceAfter, c);
   return balanceAfter >= 0 ? DayStatus::Covered : DayStatus::Missed;
 }
 
 // Status of today as if it ended now; Pending instead of Missed while still open.
-DayStatus openDayStatus(uint32_t words, int32_t balanceNow, const Config& c) {
-  if (words >= c.dailyTargetWords()) return doneStatus(words, balanceNow, c);
+DayStatus openDayStatus(uint32_t words, int32_t balanceBefore, int32_t balanceNow, const Config& c) {
+  if (words >= c.dailyTargetWords()) return doneStatus(words, balanceBefore, balanceNow, c);
   return balanceNow >= 0 ? DayStatus::Covered : DayStatus::Pending;
 }
 
@@ -157,8 +159,9 @@ Summary summarize(const YearState& s, const Config& c, const LocalTime& now) {
   for (int d = s.startDayOfYear; d < todayIdx; d++) {
     const Config& dc = configs.at(d);
     yearTarget += dc.dailyTargetWords();
+    const int32_t before = balance;
     balance = foldDay(balance, s.wordsByDay[d], dc);
-    if (onTrack(completedStatus(s.wordsByDay[d], balance, dc))) {
+    if (onTrack(completedStatus(s.wordsByDay[d], before, balance, dc))) {
       run++;
       if (run > best) best = run;
     } else {
@@ -176,7 +179,7 @@ Summary summarize(const YearState& s, const Config& c, const LocalTime& now) {
   out.balanceBeforeTodayWords = balance;
   out.balanceNowWords = foldDay(balance, todayWords, todayConfig);
   out.todayCoveredByCredit = static_cast<int64_t>(balance) >= static_cast<int64_t>(target);
-  out.todayStatus = openDayStatus(todayWords, out.balanceNowWords, todayConfig);
+  out.todayStatus = openDayStatus(todayWords, balance, out.balanceNowWords, todayConfig);
 
   if (onTrack(out.todayStatus)) {
     run++;
@@ -262,20 +265,25 @@ void dayStatuses(const YearState& s, const Config& current, const LocalTime& now
   int32_t balance = 0;
   for (int d = s.startDayOfYear; d < today.dayOfYear; d++) {
     const Config& dc = configs.at(d);
+    const int32_t before = balance;
     balance = foldDay(balance, s.wordsByDay[d], dc);
-    out[d] = completedStatus(s.wordsByDay[d], balance, dc);
+    out[d] = completedStatus(s.wordsByDay[d], before, balance, dc);
   }
   const Config& tc = configs.at(today.dayOfYear);
   const uint32_t words = s.wordsByDay[today.dayOfYear];
-  out[today.dayOfYear] = openDayStatus(words, foldDay(balance, words, tc), tc);
+  out[today.dayOfYear] = openDayStatus(words, balance, foldDay(balance, words, tc), tc);
 }
 
 DayStatus statusOfDay(const YearState& s, const Config& c, int16_t dayOfYear) {
   if (!s.active() || dayOfYear < s.startDayOfYear || dayOfYear >= daysInYear(s.year)) return DayStatus::Pending;
   DayConfigs configs(s, c);
   int32_t balance = 0;
-  for (int d = s.startDayOfYear; d <= dayOfYear; d++) balance = foldDay(balance, s.wordsByDay[d], configs.at(d));
-  return completedStatus(s.wordsByDay[dayOfYear], balance, configs.at(dayOfYear));
+  int32_t before = 0;
+  for (int d = s.startDayOfYear; d <= dayOfYear; d++) {
+    before = balance;
+    balance = foldDay(balance, s.wordsByDay[d], configs.at(d));
+  }
+  return completedStatus(s.wordsByDay[dayOfYear], before, balance, configs.at(dayOfYear));
 }
 
 Escalation escalationAt(const Config& c, uint8_t hour) {

@@ -34,6 +34,7 @@
 #include "StatusBarSettingsActivity.h"
 #include "TextSettingsActivity.h"
 #include "activities/network/WifiSelectionActivity.h"
+#include "activities/challenge/ChallengeHubActivity.h"
 #include "challenge/ChallengeService.h"
 #include "activities/util/IntervalSelectionActivity.h"
 #include "components/UITheme.h"
@@ -136,6 +137,10 @@ void SettingsActivity::rebuildSettings() {
   // samsreader: the Reading Challenge needs the clock on RTC-less boards too.
   if (halClock.isAvailable() || challenge::enabled()) {
     addAction(SettingsSection::General, StrId::STR_CLOCK, SettingAction::ClockSettings);
+  }
+  // Also reachable here: the cover-grid Home has no Reading Challenge entry.
+  if (challenge::enabled()) {
+    addAction(SettingsSection::General, StrId::STR_CHALLENGE, SettingAction::ChallengeHub);
   }
   addAction(SettingsSection::Reader, StrId::STR_CUSTOMISE_STATUS_BAR, SettingAction::CustomiseStatusBar);
   addAction(SettingsSection::Reader, StrId::STR_CLEAR_READING_CACHE, SettingAction::ClearCache);
@@ -408,6 +413,13 @@ void SettingsActivity::toggleSelectedSetting() {
           startActivityForResult(std::move(activity), nullptr);
         } else {
           LOG_ERR("SETTINGS", "OOM: KeyboardLayoutsActivity");
+        }
+        break;
+      case SettingAction::ChallengeHub:
+        if (auto activity = makeUniqueNoThrow<ChallengeHubActivity>(renderer, mappedInput)) {
+          startActivityForResult(std::move(activity), nullptr);
+        } else {
+          LOG_ERR("SETTINGS", "OOM: ChallengeHubActivity");
         }
         break;
       case SettingAction::About:
