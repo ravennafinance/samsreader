@@ -41,7 +41,7 @@ _Avoid_: day (unqualified), calendar day
 _Avoid_: score, surplus, deficit, streak freeze
 
 **Credit Cap**:
-The most a **Balance** can be ahead: one **Daily Target** (20 **Standard Pages**) by default; **Read Pages** beyond it still count in stats but earn no credit.
+The most a **Balance** can be ahead: two **Daily Targets** (40 **Standard Pages**) by default; **Read Pages** beyond it still count in stats but earn no credit.
 
 **Covered**:
 A **Reading Day** that falls short of its **Daily Target** but still ends with a **Balance** of zero or more; it counts as on track but looks different from done.
@@ -94,6 +94,9 @@ The challenge progress shown while reading (today's **Read Pages** against the *
 **Home**:
 CrossPoint's main menu with recent books and the menu buttons. Not the **Lock Screen**.
 _Avoid_: homescreen
+
+**Book Timeline**:
+The **Challenge Year** per book: on which **Reading Days** each book earned **Read Pages**, shown as one bar per book.
 
 **Challenge Hub**:
 The **Home** entry "Reading Challenge", holding everything challenge-specific: the **Year Grid** in full, the **Stats Screen**, the challenge settings and the clock sync.

@@ -2,11 +2,21 @@
 
 #include <GfxRenderer.h>
 
+#include <Bitmap.h>
+#include <Epub.h>
+#include <FsHelpers.h>
+#include <HalStorage.h>
+
 #include <algorithm>
+#include <cmath>
+#include <memory>
+#include <new>
+#include <string>
 #include <cstdio>
 #include <cstring>
 
 #include "ChallengeService.h"
+#include "CrossPointState.h"
 #include "fontIds.h"
 #include "images/ChallengeCat.h"
 
@@ -17,6 +27,8 @@ namespace {
 constexpr int BIG_FONT = NOTOSANS_18_FONT_ID;
 const char* const WEEKDAYS[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 const char* const MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+
+bool isDone(const DayStatus st) { return st == DayStatus::Done || st == DayStatus::Refilled; }
 
 const uint8_t* catFor(const Mood mood) {
   switch (mood) {
@@ -90,7 +102,7 @@ void messages(const ScreenModel& m, char* line1, char* line2, const size_t size)
   const Summary& s = m.summary;
   const uint32_t remainingPages = toPagesCeil(s.todayRemainingWords, m.config);
   line2[0] = '\0';
-  if (s.todayStatus == DayStatus::Done) {
+  if (isDone(s.todayStatus)) {
     snprintf(line1, size, "%s", s.mood == Mood::Thriving ? "Done for today - a day ahead!" : "Done for today. Nice!");
     snprintf(line2, size, "Every extra page still counts.");
     return;
@@ -127,30 +139,103 @@ ScreenModel currentModel() {
   m.config = config();
   m.hasClock = summaryNow(m.summary, m.now, m.live);
   m.context = &readingContext();
+  m.year = &state();
   return m;
 }
 
 bool isCalm(const ScreenModel& m) {
-  return m.hasClock && (m.summary.todayStatus == DayStatus::Done || m.summary.todayStatus == DayStatus::Covered);
+  return m.hasClock && (isDone(m.summary.todayStatus) || m.summary.todayStatus == DayStatus::Covered);
 }
 
-bool drawFull(const GfxRenderer& r, const ScreenModel& m) {
-  const int w = r.getScreenWidth();
-  const int h = r.getScreenHeight();
-  r.clearScreen();
-  char buf[96];
+namespace {
 
-  if (!m.hasClock) {
-    r.drawImage(ChallengeCatWaiting, (w - CHALLENGE_CAT_SIZE) / 2, h / 2 - CHALLENGE_CAT_SIZE, CHALLENGE_CAT_SIZE,
-                CHALLENGE_CAT_SIZE);
-    r.drawCenteredText(UI_12_FONT_ID, h / 2 + 30, "Reading Challenge", true, EpdFontFamily::BOLD);
-    r.drawCenteredText(UI_10_FONT_ID, h / 2 + 70, "The clock is not set yet.");
-    r.drawCenteredText(UI_10_FONT_ID, h / 2 + 100, "Settings > Clock > Sync with Wi-Fi");
-    return false;
+// One Year Grid / week-strip cell. Covered uses a light dither (the panel's
+// grey in 1-bit), Refilled a white dot on black.
+void drawCell(const GfxRenderer& r, const int x, const int y, const int w, const int h, const DayStatus st) {
+  switch (st) {
+    case DayStatus::Missed:
+      r.drawRect(x, y, w, h, true);
+      break;
+    case DayStatus::Covered:
+      r.fillRectDither(x, y, w, h, Color::LightGray);
+      r.drawRect(x, y, w, h, true);
+      break;
+    case DayStatus::Done:
+      r.fillRect(x, y, w, h, true);
+      break;
+    case DayStatus::Refilled: {
+      r.fillRect(x, y, w, h, true);
+      const int d = std::max(2, std::min(w, h) / 4);
+      r.fillRect(x + (w - d) / 2, y + (h - d) / 2, d, d, false);
+      break;
+    }
+    case DayStatus::Pending:
+      break;
   }
+}
 
-  const Summary& s = m.summary;
-  // Header: date of the Reading Day (before rollover it's still "yesterday").
+// Pages view shade: 0 / 1-19 / 20-39 / 40+ (target and target + cap).
+void drawShadeCell(const GfxRenderer& r, const int x, const int y, const int w, const int h, const uint32_t words,
+                   const Config& c) {
+  const uint32_t t = c.dailyTargetWords();
+  if (words == 0) {
+    r.drawRect(x, y, w, h, true);
+  } else if (words < t) {
+    r.fillRectDither(x, y, w, h, Color::LightGray);
+    r.drawRect(x, y, w, h, true);
+  } else if (words < t + c.creditCapWords()) {
+    r.fillRectDither(x, y, w, h, Color::DarkGray);
+    r.drawRect(x, y, w, h, true);
+  } else {
+    r.fillRect(x, y, w, h, true);
+  }
+}
+
+// Thick ring segment from 12 o'clock, clockwise, `frac` of the way round.
+void drawRing(const GfxRenderer& r, const int cx, const int cy, const int outer, const int width, const float frac) {
+  r.drawArc(outer, cx, cy, -1, -1, 2, true);
+  r.drawArc(outer, cx, cy, 1, -1, 2, true);
+  r.drawArc(outer, cx, cy, -1, 1, 2, true);
+  r.drawArc(outer, cx, cy, 1, 1, 2, true);
+  const int inner = outer - width;
+  r.drawArc(inner, cx, cy, -1, -1, 2, true);
+  r.drawArc(inner, cx, cy, 1, -1, 2, true);
+  r.drawArc(inner, cx, cy, -1, 1, 2, true);
+  r.drawArc(inner, cx, cy, 1, 1, 2, true);
+  if (frac <= 0.0f) return;
+  const float limit = std::min(frac, 1.0f) * 6.2831853f;
+  const int o2 = outer * outer;
+  const int i2 = inner * inner;
+  for (int dy = -outer; dy <= outer; ++dy) {
+    for (int dx = -outer; dx <= outer; ++dx) {
+      const int d2 = dx * dx + dy * dy;
+      if (d2 > o2 || d2 < i2) continue;
+      // Angle clockwise from 12 o'clock, 0..2pi.
+      float a = atan2f(static_cast<float>(dx), static_cast<float>(-dy));
+      if (a < 0) a += 6.2831853f;
+      if (a <= limit) r.drawPixel(cx + dx, cy + dy, true);
+    }
+  }
+}
+
+// The open book's thumbnail (cached BMP), height h, top-left at x,y.
+bool drawBookThumb(const GfxRenderer& r, const int x, const int y, const int h) {
+  if (APP_STATE.openEpubPath.empty() || !FsHelpers::hasReflowableBookExtension(APP_STATE.openEpubPath)) return false;
+  Epub epub(APP_STATE.openEpubPath, "/.crosspoint");
+  if (!epub.load(true, true)) return false;
+  const std::string path = epub.getThumbBmpPath(h);
+  if (!Storage.exists(path.c_str()) && !epub.generateThumbBmp(h)) return false;
+  HalFile file;
+  if (!Storage.openFileForRead("CHL", path, file)) return false;
+  Bitmap bmp(file);
+  if (bmp.parseHeaders() != BmpReaderError::Ok) return false;
+  const int w = std::min(bmp.getWidth(), h);
+  if (!r.drawBitmap(bmp, x, y, w, h)) return false;
+  r.drawRect(x - 1, y - 1, std::min(bmp.getWidth(), w) + 2, std::min(bmp.getHeight(), h) + 2, true);
+  return true;
+}
+
+void headerDate(const ScreenModel& m, char* buf, const size_t size) {
   LocalTime t = m.now;
   if (t.hour < m.config.rolloverHour) {
     static const uint8_t DAYS[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
@@ -165,67 +250,203 @@ bool drawFull(const GfxRenderer& r, const ScreenModel& m) {
       t.day = 31;
     }
   }
-  snprintf(buf, sizeof(buf), "%s %d %s%s", WEEKDAYS[weekday(t.year, t.month, t.day)], t.day, MONTHS[t.month - 1],
+  snprintf(buf, size, "%s %d %s%s", WEEKDAYS[weekday(t.year, t.month, t.day)], t.day, MONTHS[t.month - 1],
            m.live ? "" : "  (clock ?)");
-  r.drawCenteredText(UI_10_FONT_ID, 28, buf);
+}
 
-  // Mascot
-  const int catY = 110;
-  r.drawImage(catFor(s.mood), (w - CHALLENGE_CAT_SIZE) / 2, catY, CHALLENGE_CAT_SIZE, CHALLENGE_CAT_SIZE);
+// Last 7 Reading Days ending today, labelled by weekday.
+void drawWeekStrip(const GfxRenderer& r, const ScreenModel& m, const DayStatus* st, const int y) {
+  static const char* const LETTERS[] = {"S", "M", "T", "W", "T", "F", "S"};
+  const int w = r.getScreenWidth();
+  const int x0 = 40;
+  const int cw = (w - 80) / 7;
+  const int todayIdx = m.year->startDayOfYear + m.summary.daysElapsed - 1;
+  // Weekday of today's Reading Day (header logic shifts before rollover).
+  const int todayWd = (weekday(m.now.year, m.now.month, m.now.day) + (m.now.hour < m.config.rolloverHour ? 6 : 0)) % 7;
+  for (int i = 0; i < 7; ++i) {
+    const int day = todayIdx - 6 + i;
+    const int cx = x0 + i * cw + cw / 2;
+    const char* l = LETTERS[(todayWd + i + 1) % 7];
+    r.drawText(UI_10_FONT_ID, cx - r.getTextWidth(UI_10_FONT_ID, l, EpdFontFamily::BOLD) / 2, y, l, true,
+               EpdFontFamily::BOLD);
+    const int bx = cx - 16;
+    const int by = y + r.getLineHeight(UI_10_FONT_ID) + 4;
+    if (i == 6) {
+      r.drawRect(bx, by, 32, 32, 3, true);
+    } else if (day >= 0 && day < MAX_DAYS) {
+      drawCell(r, bx, by, 32, 32, st[day]);
+    }
+  }
+}
 
-  // Today's pages, big.
-  const uint32_t todayPages = s.todayWords / m.config.wordsPerPage;
-  snprintf(buf, sizeof(buf), "%lu / %u", static_cast<unsigned long>(todayPages), m.config.dailyTargetPages);
-  const int bigBaseline = catY + CHALLENGE_CAT_SIZE + 110;
-  drawBigCentered(r, buf, bigBaseline, 3 * 256);
-  r.drawCenteredText(UI_10_FONT_ID, bigBaseline + 16, "pages today");
+}  // namespace
 
-  const int barY = bigBaseline + 56;
-  drawProgressBar(r, 60, barY, w - 120, 22, s.todayWords, m.config.dailyTargetWords());
+void drawYearGrid(const GfxRenderer& r, const YearState& ys, const Config& current, const DayStatus* st,
+                  const int todayIdx, const int x, const int y, const int w, const int h, const bool allLabels,
+                  const bool pagesView) {
+  static const char MONTH_LETTERS[] = "JFMAMJJASOND";
+  static const uint8_t DAYS[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+  const int font = allLabels ? UI_10_FONT_ID : SMALL_FONT_ID;
+  const int lab = allLabels ? 26 : 22;
+  const int head = r.getLineHeight(font) + 2;
+  const int cw = (w - lab) / 12;
+  const int ch = (h - head) / 31;
+  for (int mo = 0; mo < 12; ++mo) {
+    const char t[2] = {MONTH_LETTERS[mo], 0};
+    r.drawText(font, x + lab + mo * cw + (cw - r.getTextWidth(font, t, EpdFontFamily::BOLD)) / 2, y, t, true,
+               EpdFontFamily::BOLD);
+  }
+  const bool leap = isLeapYear(ys.year);
+  int monthStart = 0;
+  for (int mo = 0; mo < 12; ++mo) {
+    const int days = DAYS[mo] + (mo == 1 && leap ? 1 : 0);
+    for (int d = 0; d < days; ++d) {
+      const int idx = monthStart + d;
+      const int cx = x + lab + mo * cw + 2;
+      const int cy = y + head + d * ch + 1;
+      const int bw = cw - 4;
+      const int bh = ch - 2;
+      if (idx == todayIdx) {
+        r.drawRect(cx, cy, bw, bh, 2, true);
+      } else if (st[idx] == DayStatus::Pending) {
+        if (idx > todayIdx) {
+          // Future: dotted corners keep the shape of the year visible.
+          r.drawPixel(cx, cy, true);
+          r.drawPixel(cx + bw - 1, cy, true);
+          r.drawPixel(cx, cy + bh - 1, true);
+          r.drawPixel(cx + bw - 1, cy + bh - 1, true);
+        }
+      } else if (pagesView) {
+        drawShadeCell(r, cx, cy, bw, bh, ys.wordsByDay[idx], configForDay(ys, current, idx));
+      } else {
+        drawCell(r, cx, cy, bw, bh, st[idx]);
+      }
+    }
+    monthStart += days;
+  }
+  char num[4];
+  for (int d = 1; d <= 31; ++d) {
+    if (!allLabels && d != 1 && d % 5 != 0) continue;
+    snprintf(num, sizeof(num), "%d", d);
+    const int cy = y + head + (d - 1) * ch + (ch - r.getLineHeight(font)) / 2;
+    r.drawText(font, x + lab - 4 - r.getTextWidth(font, num), cy, num);
+  }
+}
 
-  // Messages
+namespace {
+
+// Loud state: the cat inside today's progress ring.
+bool drawLoud(const GfxRenderer& r, const ScreenModel& m, const DayStatus* st) {
+  const int w = r.getScreenWidth();
+  const int h = r.getScreenHeight();
+  const Summary& s = m.summary;
+  char buf[96];
+  headerDate(m, buf, sizeof(buf));
+  r.drawCenteredText(UI_10_FONT_ID, 18, buf);
+
+  const int cx = w / 2;
+  const int cy = 210;
+  const float frac = s.todayTargetWords ? static_cast<float>(s.todayWords) / s.todayTargetWords : 0.0f;
+  drawRing(r, cx, cy, 150, 24, frac);
+  r.drawImage(catFor(s.mood), cx - CHALLENGE_CAT_SIZE / 2, cy - CHALLENGE_CAT_SIZE / 2 + 6, CHALLENGE_CAT_SIZE,
+              CHALLENGE_CAT_SIZE);
+
+  snprintf(buf, sizeof(buf), "%lu / %lu", static_cast<unsigned long>(s.todayWords / m.config.wordsPerPage),
+           static_cast<unsigned long>(s.todayTargetWords / m.config.wordsPerPage));
+  drawBigCentered(r, buf, 440, 2 * 256 + 128);
+  r.drawCenteredText(UI_10_FONT_ID, 452, "pages today");
+
   char line1[80];
   char line2[80];
   messages(m, line1, line2, sizeof(line1));
-  r.drawCenteredText(UI_12_FONT_ID, barY + 50, line1, true, EpdFontFamily::BOLD);
-  if (line2[0]) r.drawCenteredText(UI_10_FONT_ID, barY + 86, line2);
+  r.drawCenteredText(UI_12_FONT_ID, 490, line1, true, EpdFontFamily::BOLD);
+  if (line2[0]) r.drawCenteredText(UI_10_FONT_ID, 524, line2);
 
-  // Stats row
-  const int rowY = barY + 180;
-  r.drawLine(40, rowY - 20, w - 40, rowY - 20, true);
-  char streak[16];
-  snprintf(streak, sizeof(streak), "%u", s.streak);
+  drawWeekStrip(r, m, st, 570);
+
+  // Book and figures at the bottom.
+  const int by = h - 116;
+  r.drawLine(24, by - 12, w - 24, by - 12, true);
+  const bool thumb = drawBookThumb(r, 24, by, 92);
+  const int tx = thumb ? 100 : 24;
+  if (m.context && m.context->title[0]) {
+    const std::string title = r.truncatedText(UI_10_FONT_ID, m.context->title, w - tx - 160);
+    r.drawText(UI_10_FONT_ID, tx, by + 8, title.c_str(), true, EpdFontFamily::BOLD);
+  }
   char balance[16];
   formatBalance(balance, sizeof(balance), m);
-  char year[32];
-  snprintf(year, sizeof(year), "%ld / %ld", static_cast<long>(toPages(static_cast<int32_t>(s.yearWords), m.config)),
-           static_cast<long>(toPages(static_cast<int32_t>(s.yearTargetWords), m.config)));
-  drawStat(r, w / 6, rowY, streak, s.streak == 1 ? "day streak" : "days streak");
-  drawStat(r, w / 2, rowY, balance, "balance");
-  drawStat(r, 5 * w / 6, rowY, year, "this year");
-
-  if (m.context && m.context->title[0]) {
-    snprintf(buf, sizeof(buf), "Reading: %s", m.context->title);
-    const std::string title = r.truncatedText(SMALL_FONT_ID, buf, w - 60);
-    r.drawCenteredText(SMALL_FONT_ID, h - 40, title.c_str());
-  }
+  snprintf(buf, sizeof(buf), "Streak %u", s.streak);
+  r.drawText(UI_10_FONT_ID, w - 150, by + 8, buf, true, EpdFontFamily::BOLD);
+  snprintf(buf, sizeof(buf), "Balance %s", balance);
+  r.drawText(SMALL_FONT_ID, w - 150, by + 36, buf);
   return s.escalation == Escalation::Urgent;
 }
 
-void drawStrip(const GfxRenderer& r, const ScreenModel& m, const int y, const int height) {
+// Calm state: cat, today in one line, the book, and the Year Grid.
+void drawCalm(const GfxRenderer& r, const ScreenModel& m, const DayStatus* st) {
   const int w = r.getScreenWidth();
-  r.fillRect(0, y, w, height, false);
-  r.drawLine(0, y, w, y, 2, true);
+  const int h = r.getScreenHeight();
   const Summary& s = m.summary;
-  char buf[64];
-  snprintf(buf, sizeof(buf), "%lu / %u pages today", static_cast<unsigned long>(s.todayWords / m.config.wordsPerPage),
-           m.config.dailyTargetPages);
-  r.drawText(UI_12_FONT_ID, 24, y + 16, buf, true, EpdFontFamily::BOLD);
+  char buf[96];
+  r.drawImage(catFor(s.mood), 8, 6, CHALLENGE_CAT_SIZE, CHALLENGE_CAT_SIZE);
+  const int tx = 176;
+  headerDate(m, buf, sizeof(buf));
+  r.drawText(UI_10_FONT_ID, tx, 30, buf);
+  if (isDone(s.todayStatus)) {
+    snprintf(buf, sizeof(buf), "Done: %lu pages", static_cast<unsigned long>(s.todayWords / m.config.wordsPerPage));
+  } else {
+    snprintf(buf, sizeof(buf), "Covered by credit");
+  }
+  r.drawText(UI_12_FONT_ID, tx, 56, buf, true, EpdFontFamily::BOLD);
+  snprintf(buf, sizeof(buf), "Streak %u days", s.streak);
+  r.drawText(UI_10_FONT_ID, tx, 90, buf);
   char balance[16];
   formatBalance(balance, sizeof(balance), m);
-  snprintf(buf, sizeof(buf), "Streak %u  -  Balance %s", s.streak, balance);
-  r.drawText(UI_10_FONT_ID, 24, y + 16 + r.getLineHeight(UI_12_FONT_ID) + 6, buf);
-  drawProgressBar(r, 24, y + height - 30, w - 48, 14, s.todayWords, m.config.dailyTargetWords());
+  snprintf(buf, sizeof(buf), "Balance %s", balance);
+  r.drawText(UI_10_FONT_ID, tx, 114, buf);
+  snprintf(buf, sizeof(buf), "%ld / %ld", static_cast<long>(toPages(static_cast<int32_t>(s.yearWords), m.config)),
+           static_cast<long>(toPages(static_cast<int32_t>(s.yearTargetWords), m.config)));
+  r.drawText(UI_10_FONT_ID, tx, 138, buf);
+  drawBookThumb(r, w - 90, 20, 116);
+
+  const int todayIdx = m.year->startDayOfYear + s.daysElapsed - 1;
+  drawYearGrid(r, *m.year, m.config, st, todayIdx, 10, 176, w - 20, h - 176 - 40, false, false);
+
+  // Legend
+  const int ly = h - 28;
+  int lx = 20;
+  const DayStatus kinds[] = {DayStatus::Missed, DayStatus::Covered, DayStatus::Done, DayStatus::Refilled};
+  const char* const names[] = {"missed", "credit", "read", "read + refill"};
+  for (int i = 0; i < 4; ++i) {
+    drawCell(r, lx, ly, 16, 12, kinds[i]);
+    r.drawText(SMALL_FONT_ID, lx + 20, ly - 2, names[i]);
+    lx += 20 + r.getTextWidth(SMALL_FONT_ID, names[i]) + 18;
+  }
+}
+
+}  // namespace
+
+bool drawFull(const GfxRenderer& r, const ScreenModel& m) {
+  const int w = r.getScreenWidth();
+  const int h = r.getScreenHeight();
+  r.clearScreen();
+  if (!m.hasClock || !m.year) {
+    r.drawImage(ChallengeCatWaiting, (w - CHALLENGE_CAT_SIZE) / 2, h / 2 - CHALLENGE_CAT_SIZE, CHALLENGE_CAT_SIZE,
+                CHALLENGE_CAT_SIZE);
+    r.drawCenteredText(UI_12_FONT_ID, h / 2 + 30, "Reading Challenge", true, EpdFontFamily::BOLD);
+    r.drawCenteredText(UI_10_FONT_ID, h / 2 + 70, "The clock is not set yet.");
+    r.drawCenteredText(UI_10_FONT_ID, h / 2 + 100, "Settings > General > Clock > Sync");
+    return false;
+  }
+  // ~366 bytes; heap so the render task's stack stays small.
+  std::unique_ptr<DayStatus[]> st(new (std::nothrow) DayStatus[MAX_DAYS]);
+  if (!st) return false;
+  dayStatuses(*m.year, m.config, m.now, st.get());
+  if (isCalm(m)) {
+    drawCalm(r, m, st.get());
+    return false;
+  }
+  return drawLoud(r, m, st.get());
 }
 
 void drawStats(const GfxRenderer& r, const ScreenModel& m, const YearState& ys, const int top) {

@@ -61,7 +61,7 @@ void ReaderActivity::noteChallengePageShown() {
   // jumps and back-turns never reach here with challengePendingForward set.
   if (challengePendingForward && challengeShownPage.valid) {
     const uint32_t dwellSeconds = (now - challengeShownAtMs) / 1000;
-    if (dwellSeconds >= 2) challenge::creditPage(bookPath, challengeShownPage, dwellSeconds);
+    if (dwellSeconds >= 2) challenge::creditPage(bookPath, getBookTitle().c_str(), challengeShownPage, dwellSeconds);
   }
   challengePendingForward = false;
   challengeShownPage = challengePageInfo();

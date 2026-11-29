@@ -41,7 +41,7 @@ const YearState& state();
 
 // Credit a page the reader left with a forward turn after `dwellSeconds`.
 // Only pages past the book's high-water mark earn Read Pages.
-void creditPage(const std::string& bookPath, const PageInfo& page, uint32_t dwellSeconds);
+void creditPage(const std::string& bookPath, const char* title, const PageInfo& page, uint32_t dwellSeconds);
 
 // Mark a book finished once (counts toward Books Finished).
 void markBookFinished(const std::string& bookPath);
@@ -57,8 +57,21 @@ bool summaryNow(Summary& out, LocalTime& now, bool& live);
 // challenge is off or there is no clock.
 bool readingStripText(char* buf, size_t size);
 
-// Year Review: true once after a Challenge Year ended; fills the old year.
-bool takePendingYearReview(YearState& finishedYear);
+// A Challenge Year: the current one, or an archived one (year-YYYY.bin).
+bool loadYear(int year, YearState& out);
+
+// Book Timeline: per book, the Reading Days it earned Read Pages on.
+struct BookSpan {
+  uint32_t key = 0;  // hash of the book path
+  int16_t firstDay = 0;
+  int16_t lastDay = 0;
+  uint32_t words = 0;
+  uint16_t days = 0;  // distinct Reading Days with Read Pages
+  uint16_t reserved = 0;
+  char title[48] = {};
+};
+constexpr int MAX_BOOK_SPANS = 48;
+int loadBookSpans(int year, BookSpan* out, int max);
 
 // Live Lock Screen: wanted when the challenge is on, the lock screen shows it
 // and the setting is enabled.

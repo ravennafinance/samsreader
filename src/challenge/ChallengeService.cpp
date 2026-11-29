@@ -9,6 +9,8 @@
 #include <cstring>
 #include <ctime>
 #include <functional>
+#include <memory>
+#include <new>
 
 #include "CrossPointSettings.h"
 
@@ -20,10 +22,9 @@ constexpr const char* DIR = "/.crosspoint/challenge";
 constexpr const char* BOOKS_DIR = "/.crosspoint/challenge/books";
 constexpr const char* YEAR_PATH = "/.crosspoint/challenge/year.bin";
 constexpr const char* YEAR_TMP = "/.crosspoint/challenge/year.tmp";
-constexpr const char* REVIEW_PATH = "/.crosspoint/challenge/review.bin";
 constexpr const char* CONTEXT_PATH = "/.crosspoint/challenge/context.bin";
 constexpr uint32_t MAGIC = 0x48435253;  // "SRCH"
-constexpr uint16_t VERSION = 2;
+constexpr uint16_t VERSION = 3;  // YearState gained settings periods (appended)
 constexpr uint32_t MAX_DWELL_SECONDS = 1800;
 
 struct FileHeader {
@@ -48,8 +49,11 @@ bool readBlob(const char* path, void* data, uint16_t size) {
   HalFile file;
   if (!Storage.openFileForRead("CHL", path, file)) return false;
   FileHeader header{};
-  bool ok = file.read(&header, sizeof(header)) == sizeof(header) && header.magic == MAGIC &&
-            header.version == VERSION && header.size == size && file.read(data, size) == size;
+  // Newer fields are only ever appended, so an older, shorter record is read
+  // into the start of `data` and the rest keeps its defaults.
+  bool ok = file.read(&header, sizeof(header)) == sizeof(header) && header.magic == MAGIC && header.version >= 2 &&
+            header.version <= VERSION && header.size <= size && header.size > 0 &&
+            file.read(data, header.size) == header.size;
   file.close();
   return ok;
 }
@@ -92,6 +96,50 @@ uint16_t wordsPerPageSetting() {
   return VALUES[i < 4 ? i : 1];
 }
 
+std::string bookSpansPath(const int year) {
+  return std::string(DIR) + "/books-" + std::to_string(year) + ".bin";
+}
+
+// Book Timeline: one fixed-size record per book per year. The file is small
+// (at most MAX_BOOK_SPANS records, ~3 KB), so it's rewritten whole via a temp
+// file; the buffer lives only for this call.
+void recordBookSpan(const std::string& bookPath, const char* title, const ReadingDay& day, const uint32_t words) {
+  std::unique_ptr<BookSpan[]> spans(new (std::nothrow) BookSpan[MAX_BOOK_SPANS]);
+  if (!spans) return;
+  const int count = loadBookSpans(day.year, spans.get(), MAX_BOOK_SPANS);
+  const uint32_t key = static_cast<uint32_t>(std::hash<std::string>{}(bookPath));
+  int index = 0;
+  while (index < count && spans[index].key != key) ++index;
+  if (index == count) {
+    if (count == MAX_BOOK_SPANS) return;  // a very busy year: later books aren't charted
+    spans[index] = BookSpan{};
+    spans[index].key = key;
+    spans[index].firstDay = day.dayOfYear;
+    spans[index].lastDay = -1;
+    strncpy(spans[index].title, title ? title : "", sizeof(spans[index].title) - 1);
+  }
+  BookSpan& span = spans[index];
+  if (span.lastDay != day.dayOfYear) span.days++;
+  span.lastDay = day.dayOfYear;
+  span.words += words;
+  const int newCount = index == count ? count + 1 : count;
+
+  Storage.mkdir(DIR);
+  const std::string path = bookSpansPath(day.year);
+  const std::string tmp = path + ".tmp";
+  HalFile file;
+  if (!Storage.openFileForWrite("CHL", tmp.c_str(), file)) return;
+  const size_t bytes = static_cast<size_t>(newCount) * sizeof(BookSpan);
+  const bool ok = file.write(reinterpret_cast<const uint8_t*>(spans.get()), bytes) == bytes;
+  file.flush();
+  file.close();
+  if (ok) {
+    Storage.replaceFile(tmp.c_str(), path.c_str());
+  } else {
+    Storage.remove(tmp.c_str());
+  }
+}
+
 void ensureLoaded() {
   if (loaded) return;
   loaded = true;
@@ -121,6 +169,7 @@ void ensureYear(const ReadingDay& today, const bool live) {
     const uint32_t pending = yearState.unattributedWords;
     startYear(yearState, today);
     if (pending > 0) addWords(yearState, today, pending);
+    applySettings(yearState, config(), today);
     dirty = true;
     LOG_INF("CHL", "Challenge started %d day %d", today.year, today.dayOfYear);
     return;
@@ -128,11 +177,17 @@ void ensureYear(const ReadingDay& today, const bool live) {
   if (needsYearReview(yearState, today)) {
     const uint32_t pending = yearState.unattributedWords;
     yearState.unattributedWords = 0;
-    writeBlob(REVIEW_PATH, "/.crosspoint/challenge/review.tmp", &yearState, sizeof(yearState));
+    char archive[64];
+    char archiveTmp[64];
+    snprintf(archive, sizeof(archive), "%s/year-%d.bin", DIR, yearState.year);
+    snprintf(archiveTmp, sizeof(archiveTmp), "%s/year-%d.tmp", DIR, yearState.year);
+    writeBlob(archive, archiveTmp, &yearState, sizeof(yearState));
     startYear(yearState, ReadingDay{today.year, 0});
     if (pending > 0) addWords(yearState, today, pending);
     dirty = true;
   }
+  // ADR 0003: settings changes apply from today on.
+  if (applySettings(yearState, config(), today)) dirty = true;
 }
 
 }  // namespace
@@ -173,7 +228,7 @@ const YearState& state() {
   return yearState;
 }
 
-void creditPage(const std::string& bookPath, const PageInfo& page, const uint32_t dwellSeconds) {
+void creditPage(const std::string& bookPath, const char* title, const PageInfo& page, const uint32_t dwellSeconds) {
   if (!enabled() || !page.valid) return;
   ensureLoaded();
   LocalTime now{};
@@ -192,6 +247,7 @@ void creditPage(const std::string& bookPath, const PageInfo& page, const uint32_
 
   if (live && yearState.active()) {
     addWords(yearState, today, page.words);
+    recordBookSpan(bookPath, title, today, page.words);
   } else {
     yearState.unattributedWords += page.words;
   }
@@ -269,10 +325,28 @@ bool readingStripText(char* buf, const size_t size) {
   return true;
 }
 
-bool takePendingYearReview(YearState& finishedYear) {
-  if (!readBlob(REVIEW_PATH, &finishedYear, sizeof(finishedYear))) return false;
-  Storage.remove(REVIEW_PATH);
-  return true;
+bool loadYear(const int year, YearState& out) {
+  ensureLoaded();
+  if (yearState.active() && yearState.year == year) {
+    out = yearState;
+    return true;
+  }
+  char path[64];
+  snprintf(path, sizeof(path), "%s/year-%d.bin", DIR, year);
+  out = YearState{};
+  if (!readBlob(path, &out, sizeof(out))) return false;
+  // Before archives existed, the finished year went to review.bin.
+  return out.year == year;
+}
+
+int loadBookSpans(const int year, BookSpan* out, const int max) {
+  HalFile file;
+  const std::string path = bookSpansPath(year);
+  if (!Storage.openFileForRead("CHL", path.c_str(), file)) return 0;
+  int n = 0;
+  while (n < max && file.read(&out[n], sizeof(BookSpan)) == sizeof(BookSpan)) ++n;
+  file.close();
+  return n;
 }
 
 bool liveLockScreenWanted() {

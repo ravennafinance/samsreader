@@ -42,6 +42,15 @@ ReadingDay readingDayOf(const LocalTime& t, uint8_t rolloverHour);
 bool isLeapYear(int year);
 int daysInYear(int year);
 
+// Settings valid from a Reading Day on (ADR 0003: changes apply forward).
+struct SettingsPeriod {
+  int16_t fromDay = 0;  // dayOfYear the period starts
+  uint16_t dailyTargetPages = 20;
+  uint16_t wordsPerPage = 250;
+  uint16_t creditCapPages = 40;
+};
+constexpr int MAX_SETTINGS_PERIODS = 16;
+
 // Persistent state of one Challenge Year. Plain data, safe to write to disk
 // as-is (the store adds a header with magic/version).
 struct YearState {
@@ -53,6 +62,10 @@ struct YearState {
   // Read Pages (words) earned while the clock was not trustworthy; credited
   // to the Reading Day of the next time sync.
   uint32_t unattributedWords = 0;
+  // Settings history, sorted by fromDay. Empty = use the current Config for
+  // every day (older files / host tests).
+  SettingsPeriod periods[MAX_SETTINGS_PERIODS] = {};
+  uint8_t periodCount = 0;
 
   bool active() const { return year != 0; }
 };
@@ -70,6 +83,7 @@ void addWords(YearState& s, const ReadingDay& day, uint32_t words);
 bool needsYearReview(const YearState& s, const ReadingDay& today);
 
 enum class DayStatus : uint8_t {
+  Refilled, // Done, and the extra pages brought the Balance up to the Credit Cap
   Done,     // Daily Target read that day
   Covered,  // short of target, but Balance ended >= 0
   Missed,   // short of target and Balance ended < 0
@@ -89,8 +103,10 @@ struct Summary {
   // as if it ended now. Both capped at Credit Cap.
   int32_t balanceBeforeTodayWords = 0;
   int32_t balanceNowWords = 0;
+  uint32_t todayTargetWords = 0;  // today's Daily Target in words (settings history)
+  uint32_t todayCapWords = 0;     // today's Credit Cap in words
   bool todayCoveredByCredit = false;  // balanceBeforeToday alone covers the target
-  // streak: consecutive Done/Covered days ending yesterday, plus today if Done/Covered
+  // streak: consecutive Done/Refilled/Covered days ending yesterday, plus today if Done/Covered
   uint16_t streak = 0;
   uint16_t bestStreak = 0;
   // year
@@ -106,6 +122,21 @@ struct Summary {
 // now's Reading Day is not part of `s` (no challenge, another year, or before
 // startDayOfYear) this returns a zero Summary (Pending, Waiting, Calm).
 Summary summarize(const YearState& s, const Config& c, const LocalTime& now);
+
+// Record the current settings as valid from `today` on (no-op when they
+// equal the period in force; replaces a period that also started today).
+// With no history yet, the settings are recorded from startDayOfYear, so call
+// this before changing them. Keeps at most MAX_SETTINGS_PERIODS by merging the
+// two oldest. Ignores another year. Returns true when the state changed.
+bool applySettings(YearState& s, const Config& c, const ReadingDay& today);
+
+// The Config in force on `dayOfYear`: the matching period's target, page size
+// and cap; hours and anything else come from `current`.
+Config configForDay(const YearState& s, const Config& current, int16_t dayOfYear);
+
+// Status of every day of the year in one pass (for the Year Grid). Days
+// outside the challenge or after `today` get Pending. `out` has MAX_DAYS.
+void dayStatuses(const YearState& s, const Config& current, const LocalTime& now, DayStatus* out);
 
 // Status of a past day (dayOfYear < today). Used for bars/heatmap. Returns
 // Pending for days that are not part of the challenge (before startDayOfYear,
