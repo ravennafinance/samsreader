@@ -435,7 +435,7 @@ bool drawFull(const GfxRenderer& r, const ScreenModel& m) {
                 CHALLENGE_CAT_SIZE);
     r.drawCenteredText(UI_12_FONT_ID, h / 2 + 30, "Reading Challenge", true, EpdFontFamily::BOLD);
     r.drawCenteredText(UI_10_FONT_ID, h / 2 + 70, "The clock is not set yet.");
-    r.drawCenteredText(UI_10_FONT_ID, h / 2 + 100, "Settings > General > Clock > Sync");
+    r.drawCenteredText(UI_10_FONT_ID, h / 2 + 100, "Reading Challenge > Sync clock");
     return false;
   }
   // ~366 bytes; heap so the render task's stack stays small.

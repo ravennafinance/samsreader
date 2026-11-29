@@ -6,8 +6,9 @@
 #include <cstdint>
 
 // Top-level groups on the Settings screen, in display order. End doubles as
-// "no section" where one is optional.
-enum class SettingsSection : uint8_t { General, Display, Reader, Controls, Library, Network, End };
+// "no section" where one is optional. Sections after End are not listed on
+// the Settings screen: Challenge opens from the Challenge Hub.
+enum class SettingsSection : uint8_t { General, Display, Reader, Controls, Library, Network, End, Challenge };
 
 inline constexpr size_t SETTINGS_SECTION_COUNT = static_cast<size_t>(SettingsSection::End);
 

@@ -199,23 +199,23 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
 
   // --- Reading Challenge (samsreader) ---
   emit(SettingInfo::Toggle(StrId::STR_CHALLENGE_ENABLED, &CrossPointSettings::challengeEnabled, "challengeEnabled",
-                           StrId::STR_CAT_SYSTEM));
+                           StrId::STR_CAT_CHALLENGE));
   emit(SettingInfo::Value(StrId::STR_CHALLENGE_DAILY_PAGES, &CrossPointSettings::challengeDailyPages, {5, 100, 5},
-                          "challengeDailyPages", StrId::STR_CAT_SYSTEM));
+                          "challengeDailyPages", StrId::STR_CAT_CHALLENGE));
   emit(SettingInfo::Enum(StrId::STR_CHALLENGE_WORDS_PER_PAGE, &CrossPointSettings::challengeWordsPerPage,
                          {StrId::STR_CHALLENGE_WPP_200, StrId::STR_CHALLENGE_WPP_250, StrId::STR_CHALLENGE_WPP_300,
                           StrId::STR_CHALLENGE_WPP_350},
-                         "challengeWordsPerPage", StrId::STR_CAT_SYSTEM));
+                         "challengeWordsPerPage", StrId::STR_CAT_CHALLENGE));
   emit(SettingInfo::Value(StrId::STR_CHALLENGE_CREDIT_DAYS, &CrossPointSettings::challengeCreditCapDays, {0, 3, 1},
-                          "challengeCreditCapDays", StrId::STR_CAT_SYSTEM));
+                          "challengeCreditCapDays", StrId::STR_CAT_CHALLENGE));
   emit(SettingInfo::Value(StrId::STR_CHALLENGE_ROLLOVER_HOUR, &CrossPointSettings::challengeRolloverHour, {0, 8, 1},
-                          "challengeRolloverHour", StrId::STR_CAT_SYSTEM));
+                          "challengeRolloverHour", StrId::STR_CAT_CHALLENGE));
   emit(SettingInfo::Value(StrId::STR_CHALLENGE_TIRED_HOUR, &CrossPointSettings::challengeTiredHour, {12, 23, 1},
-                          "challengeTiredHour", StrId::STR_CAT_SYSTEM));
+                          "challengeTiredHour", StrId::STR_CAT_CHALLENGE));
   emit(SettingInfo::Value(StrId::STR_CHALLENGE_URGENT_HOUR, &CrossPointSettings::challengeUrgentHour, {12, 23, 1},
-                          "challengeUrgentHour", StrId::STR_CAT_SYSTEM));
+                          "challengeUrgentHour", StrId::STR_CAT_CHALLENGE));
   emit(SettingInfo::Toggle(StrId::STR_CHALLENGE_LIVE_LOCK, &CrossPointSettings::challengeLiveLockScreen,
-                           "challengeLiveLockScreen", StrId::STR_CAT_SYSTEM));
+                           "challengeLiveLockScreen", StrId::STR_CAT_CHALLENGE));
   emit(SettingInfo::Toggle(StrId::STR_CHALLENGE, &CrossPointSettings::challengeSleepMigrated, "challengeSleepMigrated")
            .withWebHidden());
 

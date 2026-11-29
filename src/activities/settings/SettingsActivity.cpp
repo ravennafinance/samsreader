@@ -1,5 +1,3 @@
-#include "ChallengeStatsActivity.h"
-#include "challenge/ChallengeService.h"
 #include "SettingsActivity.h"
 
 #include <BlePageTurner.h>
@@ -36,6 +34,7 @@
 #include "StatusBarSettingsActivity.h"
 #include "TextSettingsActivity.h"
 #include "activities/network/WifiSelectionActivity.h"
+#include "challenge/ChallengeService.h"
 #include "activities/util/IntervalSelectionActivity.h"
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
@@ -79,7 +78,15 @@ SettingsSection sectionFor(const SettingInfo& setting) {
   if (setting.category == StrId::STR_CAT_READER) return SettingsSection::Reader;
   if (setting.category == StrId::STR_CAT_CONTROLS) return SettingsSection::Controls;
   if (setting.category == StrId::STR_CAT_SYSTEM) return SettingsSection::General;
+  if (setting.category == StrId::STR_CAT_CHALLENGE) return SettingsSection::Challenge;
   return SettingsSection::End;
+}
+
+bool inSection(const SettingInfo& setting, const SettingsSection section) {
+  if (sectionFor(setting) == section) return true;
+  // The Challenge Hub is hidden while the challenge is off, so its switch
+  // also stays in General.
+  return section == SettingsSection::General && setting.valuePtr == &CrossPointSettings::challengeEnabled;
 }
 
 // Device-only action rows added per section, beyond the shared list.
@@ -99,7 +106,7 @@ void SettingsActivity::rebuildSettings() {
   auto all = getSettingsList(&sdFontSystem.registry(), &dictionaries);
 
   const size_t count = std::count_if(all.begin(), all.end(), [this](const SettingInfo& setting) {
-    return sectionFor(setting) == section && showOnDevice(setting);
+    return inSection(setting, section) && showOnDevice(setting);
   });
   settings.clear();
   settings.reserve(count + EXTRA_ROWS_PER_SECTION);
@@ -121,7 +128,7 @@ void SettingsActivity::rebuildSettings() {
   }
 
   for (auto& setting : all) {
-    if (sectionFor(setting) != section || !showOnDevice(setting)) continue;
+    if (!inSection(setting, section) || !showOnDevice(setting)) continue;
     settings.push_back(std::move(setting));
   }
 
@@ -129,9 +136,6 @@ void SettingsActivity::rebuildSettings() {
   // samsreader: the Reading Challenge needs the clock on RTC-less boards too.
   if (halClock.isAvailable() || challenge::enabled()) {
     addAction(SettingsSection::General, StrId::STR_CLOCK, SettingAction::ClockSettings);
-  }
-  if (challenge::enabled()) {
-    addAction(SettingsSection::General, StrId::STR_CHALLENGE_STATS, SettingAction::ChallengeStats);
   }
   addAction(SettingsSection::Reader, StrId::STR_CUSTOMISE_STATUS_BAR, SettingAction::CustomiseStatusBar);
   addAction(SettingsSection::Reader, StrId::STR_CLEAR_READING_CACHE, SettingAction::ClearCache);
@@ -188,6 +192,7 @@ void SettingsActivity::rebuildRowItems() {
 }
 
 const char* SettingsActivity::headerTitle() const {
+  if (section == SettingsSection::Challenge) return tr(STR_CHALLENGE_SETTINGS);
   return I18N.get(SETTINGS_SECTION_TITLES[static_cast<size_t>(section)]);
 }
 
@@ -403,13 +408,6 @@ void SettingsActivity::toggleSelectedSetting() {
           startActivityForResult(std::move(activity), nullptr);
         } else {
           LOG_ERR("SETTINGS", "OOM: KeyboardLayoutsActivity");
-        }
-        break;
-      case SettingAction::ChallengeStats:
-        if (auto activity = makeUniqueNoThrow<ChallengeStatsActivity>(renderer, mappedInput)) {
-          startActivityForResult(std::move(activity), nullptr);
-        } else {
-          LOG_ERR("SETTINGS", "OOM: ChallengeStatsActivity");
         }
         break;
       case SettingAction::About:
