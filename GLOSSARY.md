@@ -63,7 +63,7 @@ _Avoid_: heatmap, calendar
 A **Reading Day** that fell short of its **Daily Target** and ended with a negative **Balance**.
 
 **Refilled**:
-A done **Reading Day** whose extra pages brought the **Balance** back up to the **Credit Cap**.
+A done **Reading Day** that ends with the **Balance** at the **Credit Cap**: the most a day can achieve.
 
 **Suggested Stop**:
 Where the **Lock Screen** tells you to read up to tonight: the end of the current chapter if it's within 1.5× the remaining **Daily Target**, otherwise just the remaining pages. It only shapes the suggestion; credit is always the **Read Pages**.

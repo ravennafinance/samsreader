@@ -83,7 +83,7 @@ void addWords(YearState& s, const ReadingDay& day, uint32_t words);
 bool needsYearReview(const YearState& s, const ReadingDay& today);
 
 enum class DayStatus : uint8_t {
-  Refilled, // Done, and the extra pages brought the Balance up to the Credit Cap
+  Refilled, // Done, and the day ends with the Balance at the Credit Cap
   Done,     // Daily Target read that day
   Covered,  // short of target, but Balance ended >= 0
   Missed,   // short of target and Balance ended < 0

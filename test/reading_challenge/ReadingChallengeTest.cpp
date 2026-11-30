@@ -508,7 +508,7 @@ TEST(ReadingChallengeSettings, CapChangeAppliesFromItsDay) {
   const YearState s = withChange({3 * T, 0, 2 * T}, 1, smallCap);
   EXPECT_EQ(statusOfDay(s, smallCap, 0), DayStatus::Refilled);  // balance at the old cap
   EXPECT_EQ(statusOfDay(s, smallCap, 1), DayStatus::Covered);   // 10000 - 5000, clipped to 2500
-  EXPECT_EQ(statusOfDay(s, smallCap, 2), DayStatus::Done);  // credit was already full: nothing refilled
+  EXPECT_EQ(statusOfDay(s, smallCap, 2), DayStatus::Refilled);  // ends with the new cap full
   const Summary sum = summarize(s, smallCap, janNoon(3));
   EXPECT_EQ(sum.balanceBeforeTodayWords, 2500);
   EXPECT_EQ(sum.todayCapWords, 2500u);
@@ -600,9 +600,10 @@ TEST(ReadingChallengeSettings, FullHistoryMergesOldestPeriods) {
 TEST(ReadingChallengeRefilled, ExtraPagesReachingCap) {
   const YearState s = yearWith({3 * T, T, T + 1, 2 * T, T + T / 2});
   EXPECT_EQ(statusOfDay(s, kConfig, 0), DayStatus::Refilled);  // 0 -> cap
-  EXPECT_EQ(statusOfDay(s, kConfig, 1), DayStatus::Done);      // exactly target, balance stays at cap
-  EXPECT_EQ(statusOfDay(s, kConfig, 2), DayStatus::Done);  // extra while already at cap: nothing refilled
-  EXPECT_EQ(statusOfDay(s, kConfig, 3), DayStatus::Done);
+  // A done day that ends with the credit full is Refilled, also when it was already full.
+  EXPECT_EQ(statusOfDay(s, kConfig, 1), DayStatus::Refilled);
+  EXPECT_EQ(statusOfDay(s, kConfig, 2), DayStatus::Refilled);
+  EXPECT_EQ(statusOfDay(s, kConfig, 3), DayStatus::Refilled);
   EXPECT_EQ(statusOfDay(yearWith({3 * T, 0, 2 * T}), kConfig, 2), DayStatus::Refilled);  // used credit, then refilled
   EXPECT_EQ(statusOfDay(yearWith({T + T / 2}), kConfig, 0), DayStatus::Done);  // extra, but below cap
 }

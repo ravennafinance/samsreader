@@ -29,12 +29,11 @@ int32_t foldDay(int32_t balance, uint32_t words, const Config& c) {
   return clampToInt32(next < cap ? next : cap);
 }
 
-// Status of a day whose target was read, given the Balance before and after
-// it. Refilled only when the extra pages actually filled the credit up.
-DayStatus doneStatus(uint32_t words, int32_t balanceBefore, int32_t balanceAfter, const Config& c) {
+// Status of a day whose target was read: Refilled when it ends with the
+// credit full (the most a day can achieve), whether or not it was full before.
+DayStatus doneStatus(uint32_t /*words*/, int32_t /*balanceBefore*/, int32_t balanceAfter, const Config& c) {
   const uint32_t cap = c.creditCapWords();
-  const bool refilled = words > c.dailyTargetWords() && cap > 0 && static_cast<int64_t>(balanceAfter) == cap &&
-                        static_cast<int64_t>(balanceBefore) < cap;
+  const bool refilled = cap > 0 && static_cast<int64_t>(balanceAfter) == cap;
   return refilled ? DayStatus::Refilled : DayStatus::Done;
 }
 

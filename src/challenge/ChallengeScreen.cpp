@@ -315,7 +315,7 @@ void drawWeekStrip(const GfxRenderer& r, const ScreenModel& m, const DayStatus* 
     } else {
       drawDottedRect(r, bx, by, 32, 32);
     }
-    if (i == 6) r.drawRect(bx - 3, by - 3, 38, 38, 2, true);  // today, live
+    if (i == 6) r.fillRect(bx, by + 36, 32, 4, true);  // today: underlined
   }
 }
 
@@ -355,17 +355,46 @@ void drawYearGrid(const GfxRenderer& r, const YearState& ys, const Config& curre
       } else {
         drawCell(r, cx, cy, bw, bh, st[idx]);
       }
-      // Today: its live status plus a frame just outside the cell.
-      if (idx == todayIdx) r.drawRect(cx - 2, cy - 2, bw + 4, bh + 4, 2, true);
     }
     monthStart += days;
   }
+  // Today: its month letter and day number drawn white on black (the cell
+  // itself shows the live status), so nothing touches neighbouring cells.
+  int todayMonth = -1;
+  int todayDay = -1;
+  if (todayIdx >= 0) {
+    int start = 0;
+    for (int mo = 0; mo < 12; ++mo) {
+      const int days = DAYS[mo] + (mo == 1 && leap ? 1 : 0);
+      if (todayIdx < start + days) {
+        todayMonth = mo;
+        todayDay = todayIdx - start + 1;
+        break;
+      }
+      start += days;
+    }
+  }
+  if (todayMonth >= 0) {
+    const char t[2] = {MONTH_LETTERS[todayMonth], 0};
+    const int tw = r.getTextWidth(font, t, EpdFontFamily::BOLD);
+    const int lx = x + lab + todayMonth * cw + (cw - tw) / 2;
+    r.fillRect(lx - 3, y - 1, tw + 6, head - 1, true);
+    r.drawText(font, lx, y, t, false, EpdFontFamily::BOLD);
+  }
   char num[4];
   for (int d = 1; d <= 31; ++d) {
-    if (!allLabels && d != 1 && d % 5 != 0) continue;
+    const bool isToday = d == todayDay;
+    if (!allLabels && !isToday && d != 1 && d % 5 != 0) continue;
     snprintf(num, sizeof(num), "%d", d);
     const int cy = y + head + (d - 1) * ch + (ch - r.getLineHeight(font)) / 2;
-    r.drawText(font, x + lab - 4 - r.getTextWidth(font, num), cy, num);
+    const int tw = r.getTextWidth(font, num, isToday ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+    const int tx = x + lab - 4 - tw;
+    if (isToday) {
+      r.fillRect(tx - 2, y + head + (d - 1) * ch, tw + 4, ch, true);
+      r.drawText(font, tx, cy, num, false, EpdFontFamily::BOLD);
+    } else {
+      r.drawText(font, tx, cy, num);
+    }
   }
 }
 
