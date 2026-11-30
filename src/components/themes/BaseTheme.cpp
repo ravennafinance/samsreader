@@ -834,7 +834,7 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const float bookProgress, c
 
   if (sb.showBookProgressPercent || sb.showChapterPageCount) {
     // Right aligned text for progress counter
-    char progressStr[32];
+    char progressStr[56];
 
     // Draw the estimate marker separately so it can use the next UI font size.
     const bool showEstimate = pageCountEstimated && sb.showChapterPageCount;
@@ -848,7 +848,7 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const float bookProgress, c
     }
 
     // samsreader Reading Strip: today's challenge progress before the page counter.
-    char challengeStr[24];
+    char challengeStr[32];
     if (challenge::readingStripText(challengeStr, sizeof(challengeStr))) {
       char combined[sizeof(progressStr)];
       snprintf(combined, sizeof(combined), "%s   %s", challengeStr, progressStr);
@@ -905,6 +905,17 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const float bookProgress, c
     }
 
     leftClusterWidth += batteryWidth;
+  }
+
+  // samsreader: approximate clock next to the battery while the challenge is
+  // on and no RTC clock is shown (it redraws with every page turn).
+  if (!(sb.showsClock() && halClock.isAvailable()) && challenge::enabled()) {
+    char approx[12];
+    if (challenge::approxClockText(approx, sizeof(approx))) {
+      const int clockX = leftClusterX + leftClusterWidth + (leftClusterWidth > 0 ? 10 : 0);
+      renderer.drawText(SMALL_FONT_ID, clockX, textY, approx);
+      leftClusterWidth += renderer.getTextWidth(SMALL_FONT_ID, approx) + 10;
+    }
   }
 
   // Draw Clock (any board whose RTC probe succeeded)

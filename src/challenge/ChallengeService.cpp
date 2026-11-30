@@ -346,8 +346,16 @@ bool readingStripText(char* buf, const size_t size) {
   bool live = false;
   if (!summaryNow(s, now, live)) return false;
   const Config c = config();
+  const unsigned long read = static_cast<unsigned long>(s.todayWords / c.wordsPerPage);
   if (s.todayStatus == DayStatus::Done || s.todayStatus == DayStatus::Refilled) {
-    snprintf(buf, size, "Today done!");
+    // Past the target: how far to a full credit (the most a day can give).
+    const int64_t toFull = static_cast<int64_t>(s.todayCapWords) - s.balanceNowWords;
+    if (toFull > 0) {
+      snprintf(buf, size, "Today %lu, %lu to full", read,
+               static_cast<unsigned long>(toPagesCeil(static_cast<uint32_t>(toFull), c)));
+    } else {
+      snprintf(buf, size, "Today %lu, full", read);
+    }
   } else {
     snprintf(buf, size, "Today %lu/%u", static_cast<unsigned long>(s.todayWords / c.wordsPerPage),
              c.dailyTargetPages);
@@ -415,6 +423,21 @@ void flush() {
   } else {
     LOG_ERR("CHL", "Failed to save challenge state");
   }
+}
+
+}  // namespace challenge
+
+namespace challenge {
+
+bool approxClockText(char* buf, const size_t size) {
+  LocalTime now{};
+  bool live = false;
+  if (!localNow(now, live) || !live) return false;
+  // Nearest half hour: the RC clock drifts a few minutes a day on the X4.
+  int minutes = now.hour * 60 + now.minute + 15;
+  minutes = (minutes / 30) * 30 % (24 * 60);
+  snprintf(buf, size, "~%d:%02d", minutes / 60, minutes % 60);
+  return true;
 }
 
 }  // namespace challenge

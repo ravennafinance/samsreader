@@ -175,6 +175,18 @@ void drawCell(const GfxRenderer& r, const int x, const int y, const int w, const
   }
 }
 
+// Every other pixel of the outline: visible structure without weight.
+void drawDottedRect(const GfxRenderer& r, const int x, const int y, const int w, const int h) {
+  for (int i = 0; i < w; i += 2) {
+    r.drawPixel(x + i, y, true);
+    r.drawPixel(x + i, y + h - 1, true);
+  }
+  for (int i = 0; i < h; i += 2) {
+    r.drawPixel(x, y + i, true);
+    r.drawPixel(x + w - 1, y + i, true);
+  }
+}
+
 // Pages view shade: 0 / 1-19 / 20-39 / 40+ (target and target + cap).
 void drawShadeCell(const GfxRenderer& r, const int x, const int y, const int w, const int h, const uint32_t words,
                    const Config& c) {
@@ -298,11 +310,12 @@ void drawWeekStrip(const GfxRenderer& r, const ScreenModel& m, const DayStatus* 
                EpdFontFamily::BOLD);
     const int bx = cx - 16;
     const int by = y + r.getLineHeight(UI_10_FONT_ID) + 4;
-    if (i == 6) {
-      r.drawRect(bx, by, 32, 32, 3, true);
-    } else if (day >= 0 && day < MAX_DAYS) {
+    if (day >= 0 && day < MAX_DAYS && st[day] != DayStatus::Pending) {
       drawCell(r, bx, by, 32, 32, st[day]);
+    } else {
+      drawDottedRect(r, bx, by, 32, 32);
     }
+    if (i == 6) r.drawRect(bx - 3, by - 3, 38, 38, 2, true);  // today, live
   }
 }
 
@@ -333,21 +346,17 @@ void drawYearGrid(const GfxRenderer& r, const YearState& ys, const Config& curre
       const int cy = y + head + d * ch + 1;
       const int bw = cw - 4;
       const int bh = ch - 2;
-      if (idx == todayIdx) {
-        r.drawRect(cx, cy, bw, bh, 2, true);
-      } else if (st[idx] == DayStatus::Pending) {
-        if (idx > todayIdx && todayIdx >= 0) {
-          // Future: dotted corners keep the shape of the year visible.
-          r.drawPixel(cx, cy, true);
-          r.drawPixel(cx + bw - 1, cy, true);
-          r.drawPixel(cx, cy + bh - 1, true);
-          r.drawPixel(cx + bw - 1, cy + bh - 1, true);
-        }
+      if (st[idx] == DayStatus::Pending) {
+        // Not (yet) part of the challenge: a light dotted outline keeps the
+        // shape of the year visible.
+        drawDottedRect(r, cx, cy, bw, bh);
       } else if (pagesView) {
         drawShadeCell(r, cx, cy, bw, bh, ys.wordsByDay[idx], configForDay(ys, current, idx));
       } else {
         drawCell(r, cx, cy, bw, bh, st[idx]);
       }
+      // Today: its live status plus a frame just outside the cell.
+      if (idx == todayIdx) r.drawRect(cx - 2, cy - 2, bw + 4, bh + 4, 2, true);
     }
     monthStart += days;
   }

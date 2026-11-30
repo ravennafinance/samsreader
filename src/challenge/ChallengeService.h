@@ -57,6 +57,10 @@ bool summaryNow(Summary& out, LocalTime& now, bool& live);
 // challenge is off or there is no clock.
 bool readingStripText(char* buf, size_t size);
 
+// The time rounded to the nearest half hour ("~19:30"), only while the
+// clock is real time. For the reader's status bar.
+bool approxClockText(char* buf, size_t size);
+
 // A Challenge Year: the current one, or an archived one (year-YYYY.bin).
 bool loadYear(int year, YearState& out);
 
